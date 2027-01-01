@@ -21,6 +21,7 @@ grandoj-terminal = { path = "../crates/grandoj-terminal" }
 grandoj-lsp = { path = "../crates/grandoj-lsp" }
 grandoj-http = { path = "../crates/grandoj-http" }
 grandoj-db = { path = "../crates/grandoj-db" }
+grandoj-dap = { path = "../crates/grandoj-dap" }
 grandoj-ai = { path = "../crates/grandoj-ai" }
 serde.workspace = true
 serde_json.workspace = true

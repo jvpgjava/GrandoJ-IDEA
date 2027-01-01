@@ -210,6 +210,48 @@ export interface DbQueryResult {
   duration_ms: number;
 }
 
+export interface DapAdapterStatus {
+  id: string;
+  language: string;
+  command: string;
+  available: boolean;
+  install_hint: string;
+}
+
+export interface DapLaunchConfig {
+  name: string;
+  adapter: string;
+  program: string;
+  args: string[];
+}
+
+export interface DapBreakpoint {
+  path: string;
+  line: number;
+}
+
+export interface DapStackFrame {
+  id: number;
+  name: string;
+  path: string;
+  line: number;
+}
+
+export interface DapVariable {
+  name: string;
+  value: string;
+  var_type: string;
+}
+
+export interface DapSnapshot {
+  running: boolean;
+  stopped: boolean;
+  stop_reason?: string | null;
+  thread_id?: number | null;
+  stack_frames: DapStackFrame[];
+  variables: DapVariable[];
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -264,6 +306,7 @@ let mockGitStatus: GitStatusSummary = {
 };
 
 let mockBranches: GitBranch[] = [{ name: "main", is_current: true }];
+const mockBreakpoints: DapBreakpoint[] = [];
 let mockCommits: GitCommitEntry[] = [
   {
     hash: "0000000000000000000000000000000000000001",
@@ -901,6 +944,85 @@ export const ideClient = {
       rows: [["1", `Preview (${dbPath})`]],
       rows_affected: 1,
       duration_ms: 4,
+    };
+  },
+
+  async dapListAdapters(): Promise<DapAdapterStatus[]> {
+    if (isTauriRuntime()) {
+      return invoke<DapAdapterStatus[]>("dap_list_adapters");
+    }
+    return [
+      {
+        id: "codelldb",
+        language: "Rust / C / C++",
+        command: "codelldb",
+        available: false,
+        install_hint: "Instalar codelldb no PATH para depurar binários nativos",
+      },
+      {
+        id: "debugpy",
+        language: "Python",
+        command: "debugpy",
+        available: false,
+        install_hint: "pip install debugpy",
+      },
+    ];
+  },
+
+  async dapLoadLaunchConfigs(): Promise<DapLaunchConfig[]> {
+    if (isTauriRuntime()) {
+      return invoke<DapLaunchConfig[]>("dap_load_launch_configs");
+    }
+    return [];
+  },
+
+  async dapToggleBreakpoint(path: string, line: number): Promise<DapBreakpoint[]> {
+    if (isTauriRuntime()) {
+      return invoke<DapBreakpoint[]>("dap_toggle_breakpoint", { path, line });
+    }
+    const idx = mockBreakpoints.findIndex((b) => b.path === path && b.line === line);
+    if (idx >= 0) {
+      mockBreakpoints.splice(idx, 1);
+    } else {
+      mockBreakpoints.push({ path, line });
+    }
+    return [...mockBreakpoints];
+  },
+
+  async dapListBreakpoints(): Promise<DapBreakpoint[]> {
+    if (isTauriRuntime()) {
+      return invoke<DapBreakpoint[]>("dap_list_breakpoints");
+    }
+    return [...mockBreakpoints];
+  },
+
+  async dapStart(
+    adapterCommand: string,
+    program: string,
+    args: string[] = [],
+  ): Promise<DapSnapshot> {
+    if (isTauriRuntime()) {
+      return invoke<DapSnapshot>("dap_start", { adapterCommand, program, args });
+    }
+    return {
+      running: true,
+      stopped: true,
+      stop_reason: "breakpoint",
+      thread_id: 1,
+      stack_frames: [{ id: 1, name: "main", path: program, line: 1 }],
+      variables: [{ name: "preview", value: "true", var_type: "bool" }],
+    };
+  },
+
+  async dapCommand(command: string): Promise<DapSnapshot> {
+    if (isTauriRuntime()) {
+      return invoke<DapSnapshot>("dap_command", { command });
+    }
+    return {
+      running: command !== "disconnect",
+      stopped: command !== "continue" && command !== "disconnect",
+      stack_frames: [],
+      variables: [],
     };
   },
 };
