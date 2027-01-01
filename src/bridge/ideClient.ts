@@ -79,6 +79,16 @@ export interface DiscoveredTask {
   args: string[];
 }
 
+export interface TestCaseSpec {
+  id: string;
+  name: string;
+  file_path: string;
+  line: number;
+  framework: string;
+  program: string;
+  args: string[];
+}
+
 export interface CommandOutput {
   program: string;
   args: string[];
@@ -575,6 +585,51 @@ export const ideClient = {
       { id: "js:test", label: "pnpm test", source: "package.json", program: "pnpm", args: ["test"] },
       { id: "js:build", label: "pnpm build", source: "package.json", program: "pnpm", args: ["build"] },
     ];
+  },
+
+  async discoverTests(): Promise<TestCaseSpec[]> {
+    if (isTauriRuntime()) {
+      return invoke<TestCaseSpec[]>("discover_workspace_tests");
+    }
+    return [
+      {
+        id: "rs:crates/grandoj-core/src/lib.rs:default_settings_use_intellij_keymap_and_dark_theme",
+        name: "default_settings_use_intellij_keymap_and_dark_theme",
+        file_path: "crates/grandoj-core/src/lib.rs",
+        line: 145,
+        framework: "Cargo",
+        program: "cargo",
+        args: ["test", "default_settings_use_intellij_keymap_and_dark_theme"],
+      },
+    ];
+  },
+
+  isDesktopRuntime(): boolean {
+    return isTauriRuntime();
+  },
+
+  async ptySpawn(sessionId: string, cols: number, rows: number): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("pty_spawn", { sessionId, cols, rows });
+    }
+  },
+
+  async ptyWrite(sessionId: string, data: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("pty_write", { sessionId, data });
+    }
+  },
+
+  async ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("pty_resize", { sessionId, cols, rows });
+    }
+  },
+
+  async ptyClose(sessionId: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("pty_close", { sessionId });
+    }
   },
 
   async runTask(program: string, args: string[]): Promise<CommandOutput> {

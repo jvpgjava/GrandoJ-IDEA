@@ -1,7 +1,13 @@
 use grandoj_core::CoreError;
+use ignore::WalkBuilder;
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 
@@ -15,6 +21,17 @@ pub struct DiscoveredTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestCaseSpec {
+    pub id: String,
+    pub name: String,
+    pub file_path: String,
+    pub line: usize,
+    pub framework: String,
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOutput {
     pub program: String,
     pub args: Vec<String>,
@@ -23,6 +40,267 @@ pub struct CommandOutput {
     pub stderr: String,
     pub duration_ms: u64,
     pub timed_out: bool,
+}
+
+struct PtySessionHandle {
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+}
+
+/// Gerenciador de sessões PTY interativas reais (shell completo com ANSI e resize).
+#[derive(Default)]
+pub struct PtyManager {
+    sessions: Arc<Mutex<HashMap<String, PtySessionHandle>>>,
+}
+
+impl PtyManager {
+    pub fn spawn<F>(
+        &self,
+        session_id: String,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        on_output: F,
+    ) -> Result<(), CoreError>
+    where
+        F: Fn(String) + Send + 'static,
+    {
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: rows.max(8),
+                cols: cols.max(20),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| CoreError::InvalidPath(format!("erro ao abrir PTY: {e}")))?;
+
+        #[cfg(target_os = "windows")]
+        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        #[cfg(not(target_os = "windows"))]
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+
+        let mut cmd = CommandBuilder::new(shell);
+        cmd.cwd(cwd);
+        cmd.env("TERM", "xterm-256color");
+
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| CoreError::InvalidPath(format!("erro ao iniciar shell no PTY: {e}")))?;
+        drop(pair.slave);
+
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| CoreError::InvalidPath(format!("erro ao clonar leitor PTY: {e}")))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| CoreError::InvalidPath(format!("erro ao abrir escritor PTY: {e}")))?;
+
+        {
+            let mut guard = self
+                .sessions
+                .lock()
+                .map_err(|e| CoreError::InvalidPath(format!("lock PTY: {e}")))?;
+            guard.insert(
+                session_id,
+                PtySessionHandle {
+                    master: pair.master,
+                    writer,
+                    child,
+                },
+            );
+        }
+
+        thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        on_output(text);
+                    }
+                }
+            }
+        });
+
+        Ok(())
+    }
+
+    pub fn write(&self, session_id: &str, data: &str) -> Result<(), CoreError> {
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|e| CoreError::InvalidPath(format!("lock PTY: {e}")))?;
+        let handle = guard
+            .get_mut(session_id)
+            .ok_or_else(|| CoreError::InvalidPath(format!("sessão PTY não encontrada: {session_id}")))?;
+        handle.writer.write_all(data.as_bytes())?;
+        handle.writer.flush()?;
+        Ok(())
+    }
+
+    pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), CoreError> {
+        let guard = self
+            .sessions
+            .lock()
+            .map_err(|e| CoreError::InvalidPath(format!("lock PTY: {e}")))?;
+        if let Some(handle) = guard.get(session_id) {
+            handle
+                .master
+                .resize(PtySize {
+                    rows: rows.max(8),
+                    cols: cols.max(20),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| CoreError::InvalidPath(format!("erro ao redimensionar PTY: {e}")))?;
+        }
+        Ok(())
+    }
+
+    pub fn close(&self, session_id: &str) -> Result<(), CoreError> {
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|e| CoreError::InvalidPath(format!("lock PTY: {e}")))?;
+        if let Some(mut handle) = guard.remove(session_id) {
+            let _ = handle.child.kill();
+            let _ = handle.child.wait();
+        }
+        Ok(())
+    }
+}
+
+/// Descobre casos de teste individuais no workspace (Rust, Vitest/Jest, Pytest, Go).
+pub fn discover_test_cases(root: &Path, limit: usize) -> Vec<TestCaseSpec> {
+    let mut cases = Vec::new();
+    let max_cases = limit.clamp(1, 300);
+
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .filter_entry(|e| e.file_name() != ".git" && e.file_name() != "node_modules" && e.file_name() != "target")
+        .build();
+
+    for result in walker {
+        if cases.len() >= max_cases {
+            break;
+        }
+        let Ok(entry) = result else {
+            continue;
+        };
+        if !entry.file_type().map(|f| f.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+
+        if rel_str.ends_with(".rs") {
+            let lines: Vec<&str> = text.lines().collect();
+            for i in 0..lines.len() {
+                let t = lines[i].trim();
+                if t == "#[test]" || t == "#[tokio::test]" {
+                    for (offset, next_line) in lines.iter().enumerate().skip(i + 1).take(4) {
+                        let clean = next_line.trim().strip_prefix("async ").unwrap_or(next_line.trim());
+                        if let Some(rest) = clean.strip_prefix("fn ") {
+                            let name: String = rest
+                                .chars()
+                                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                                .collect();
+                            if !name.is_empty() {
+                                cases.push(TestCaseSpec {
+                                    id: format!("rs:{rel_str}:{name}"),
+                                    name: name.clone(),
+                                    file_path: rel_str.clone(),
+                                    line: i + offset + 1,
+                                    framework: "Cargo".into(),
+                                    program: "cargo".into(),
+                                    args: vec!["test".into(), name],
+                                });
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if rel_str.ends_with(".test.ts")
+            || rel_str.ends_with(".test.tsx")
+            || rel_str.ends_with(".spec.ts")
+        {
+            for (idx, line) in text.lines().enumerate() {
+                let t = line.trim();
+                if let Some(after) = t.strip_prefix("it(").or_else(|| t.strip_prefix("test(")) {
+                    let quote = after.chars().next().unwrap_or('"');
+                    if (quote == '"' || quote == '\'' || quote == '`')
+                        && let Some(end) = after[1..].find(quote)
+                    {
+                        let name = after[1..1 + end].to_string();
+                        cases.push(TestCaseSpec {
+                            id: format!("js:{rel_str}:{}", idx + 1),
+                            name: name.clone(),
+                            file_path: rel_str.clone(),
+                            line: idx + 1,
+                            framework: "Vitest".into(),
+                            program: "pnpm".into(),
+                            args: vec!["test".into(), rel_str.clone(), "-t".into(), name],
+                        });
+                    }
+                }
+            }
+        } else if rel_str.ends_with(".py") {
+            for (idx, line) in text.lines().enumerate() {
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix("def test_") {
+                    let suffix: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    let name = format!("test_{suffix}");
+                    cases.push(TestCaseSpec {
+                        id: format!("py:{rel_str}:{name}"),
+                        name: name.clone(),
+                        file_path: rel_str.clone(),
+                        line: idx + 1,
+                        framework: "Pytest".into(),
+                        program: "pytest".into(),
+                        args: vec![format!("{rel_str}::{name}")],
+                    });
+                }
+            }
+        } else if rel_str.ends_with("_test.go") {
+            for (idx, line) in text.lines().enumerate() {
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix("func Test") {
+                    let suffix: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    let name = format!("Test{suffix}");
+                    cases.push(TestCaseSpec {
+                        id: format!("go:{rel_str}:{name}"),
+                        name: name.clone(),
+                        file_path: rel_str.clone(),
+                        line: idx + 1,
+                        framework: "Go".into(),
+                        program: "go".into(),
+                        args: vec!["test".into(), "-run".into(), format!("^{name}$"), "./...".into()],
+                    });
+                }
+            }
+        }
+    }
+
+    cases
 }
 
 /// Descobre tarefas executáveis do projeto sem rodar código do repositório.
@@ -242,6 +520,54 @@ mod tests {
         assert!(tasks.iter().any(|t| t.id == "cargo:test"));
         assert!(tasks.iter().any(|t| t.id == "js:dev"));
         assert!(tasks.iter().any(|t| t.id == "make:build"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discovers_rust_ts_and_python_test_cases() {
+        let dir = make_temp_dir("test_cases");
+        fs::write(
+            dir.join("lib.rs"),
+            "#[test]\nfn verifies_core_logic() {}\n",
+        )
+        .expect("rs");
+        fs::write(
+            dir.join("app.test.ts"),
+            "it('renders editor', () => {});\n",
+        )
+        .expect("ts");
+        fs::write(dir.join("test_app.py"), "def test_smoke():\n    pass\n").expect("py");
+
+        let cases = discover_test_cases(&dir, 50);
+        assert!(cases.iter().any(|c| c.name == "verifies_core_logic"));
+        assert!(cases.iter().any(|c| c.name == "renders editor"));
+        assert!(cases.iter().any(|c| c.name == "test_smoke"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spawns_real_pty_and_receives_output() {
+        let dir = make_temp_dir("pty");
+        let mgr = PtyManager::default();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_clone = Arc::clone(&captured);
+
+        mgr.spawn("s1".into(), &dir, 80, 24, move |chunk| {
+            if let Ok(mut g) = captured_clone.lock() {
+                g.push_str(&chunk);
+            }
+        })
+        .expect("spawn pty");
+
+        mgr.write("s1", "echo pty_grandoj_ok\n").expect("write pty");
+        thread::sleep(Duration::from_millis(300));
+        mgr.resize("s1", 100, 30).expect("resize");
+        mgr.close("s1").expect("close");
+
+        let text = captured.lock().expect("lock").clone();
+        assert!(text.contains("pty_grandoj_ok"), "unexpected PTY output: {text}");
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -7,17 +7,18 @@ use grandoj_db::{DbQueryResult, DbTableInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
 use grandoj_lsp::{DiagnosticItem, DocumentSymbolItem, LspHoverResult, LspServerStatus};
-use grandoj_terminal::{CommandOutput, DiscoveredTask};
+use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Emitter, State};
 
 pub struct AppState {
     pub workspace_root: Mutex<PathBuf>,
     pub settings: Mutex<IdeSettings>,
     pub trust_store: Mutex<WorkspaceTrustStore>,
     pub ai_config: Mutex<CreatingJConfig>,
+    pub pty_manager: PtyManager,
     pub config_dir: PathBuf,
 }
 
@@ -44,6 +45,7 @@ impl Default for AppState {
             settings: Mutex::new(settings),
             trust_store: Mutex::new(trust_store),
             ai_config: Mutex::new(ai_config),
+            pty_manager: PtyManager::default(),
             config_dir,
         }
     }
@@ -278,6 +280,66 @@ fn discover_workspace_tasks(state: State<'_, AppState>) -> Result<Vec<Discovered
 }
 
 #[tauri::command]
+fn discover_workspace_tests(state: State<'_, AppState>) -> Result<Vec<TestCaseSpec>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    Ok(grandoj_terminal::discover_test_cases(&root, 150))
+}
+
+#[derive(serde::Serialize, Clone)]
+struct PtyOutputEvent {
+    session_id: String,
+    data: String,
+}
+
+#[tauri::command]
+fn pty_spawn(
+    session_id: String,
+    cols: u16,
+    rows: u16,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    ensure_trusted(&state, &root)?;
+    let sid = session_id.clone();
+    state
+        .pty_manager
+        .spawn(session_id, &root, cols, rows, move |chunk| {
+            let _ = app.emit(
+                "pty-output",
+                PtyOutputEvent {
+                    session_id: sid.clone(),
+                    data: chunk,
+                },
+            );
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pty_write(session_id: String, data: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.pty_manager.write(&session_id, &data).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pty_resize(
+    session_id: String,
+    cols: u16,
+    rows: u16,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .pty_manager
+        .resize(&session_id, cols, rows)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pty_close(session_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.pty_manager.close(&session_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn run_workspace_task(
     program: String,
     args: Vec<String>,
@@ -503,6 +565,11 @@ pub fn run() {
             git_pull,
             git_push,
             discover_workspace_tasks,
+            discover_workspace_tests,
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_close,
             run_workspace_task,
             run_terminal_command,
             list_lsp_servers,

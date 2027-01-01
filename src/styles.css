@@ -1404,3 +1404,11 @@ body,
 .diff-line.diff-hunk {
   color: var(--accent);
 }
+
+.xterm-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 6px;
+  background: var(--bg-island);
+}
