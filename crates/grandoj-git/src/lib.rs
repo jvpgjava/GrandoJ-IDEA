@@ -300,6 +300,49 @@ pub fn recent_commits(root: &Path, limit: usize) -> Result<Vec<GitCommitEntry>, 
     Ok(entries)
 }
 
+/// Descarta alterações no working tree (ou remove arquivo untracked dentro do workspace).
+pub fn discard_file(root: &Path, relative_path: &str) -> Result<(), CoreError> {
+    let full = resolve_workspace_path(root, relative_path)?;
+    let rel_norm = relative_path.replace('\\', "/");
+    let status = get_status(root)?;
+    if status.changes.iter().any(|c| c.path == rel_norm && c.untracked) {
+        if full.is_file() {
+            std::fs::remove_file(full)?;
+        }
+        return Ok(());
+    }
+    run_git(root, &["checkout", "--", &rel_norm])?;
+    Ok(())
+}
+
+/// Salva alterações atuais no stash.
+pub fn stash_save(root: &Path, message: Option<&str>) -> Result<String, CoreError> {
+    match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(msg) => run_git(root, &["stash", "push", "-u", "-m", msg]),
+        None => run_git(root, &["stash", "push", "-u"]),
+    }
+}
+
+/// Reaplica e remove o último stash.
+pub fn stash_pop(root: &Path) -> Result<String, CoreError> {
+    run_git(root, &["stash", "pop"])
+}
+
+/// Executa git fetch explícito.
+pub fn fetch_remote(root: &Path) -> Result<String, CoreError> {
+    run_git(root, &["fetch", "--prune"])
+}
+
+/// Executa git pull explícito.
+pub fn pull_remote(root: &Path) -> Result<String, CoreError> {
+    run_git(root, &["pull"])
+}
+
+/// Executa git push explícito para a branch atual.
+pub fn push_remote(root: &Path) -> Result<String, CoreError> {
+    run_git(root, &["push"])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +414,15 @@ mod tests {
         fs::write(dir.join("hello.txt"), "linha 1\nlinha 2\n").expect("modify");
         let worktree_diff = get_diff(&dir, "hello.txt", false).expect("worktree diff");
         assert!(worktree_diff.contains("+linha 2"));
+
+        // Testa stash e discard
+        stash_save(&dir, Some("wip")).expect("stash save");
+        assert_eq!(get_status(&dir).expect("clean").changes.len(), 0);
+        stash_pop(&dir).expect("stash pop");
+        assert_eq!(get_status(&dir).expect("dirty").changes.len(), 1);
+
+        discard_file(&dir, "hello.txt").expect("discard");
+        assert_eq!(get_status(&dir).expect("after discard").changes.len(), 0);
 
         let _ = fs::remove_dir_all(&dir);
     }

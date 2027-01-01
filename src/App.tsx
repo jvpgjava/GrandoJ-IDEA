@@ -1,5 +1,6 @@
 import {
   Braces,
+  Columns2,
   Command,
   Database,
   FolderOpen,
@@ -54,6 +55,7 @@ export function App() {
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
+  const [splitPath, setSplitPath] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>("project");
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [branch, setBranch] = useState<string>("main");
@@ -69,6 +71,11 @@ export function App() {
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
     [tabs, activePath],
+  );
+
+  const splitTab = useMemo(
+    () => tabs.find((tab) => tab.path === splitPath) ?? null,
+    [tabs, splitPath],
   );
 
   const dirtyPaths = useMemo(
@@ -576,32 +583,52 @@ export function App() {
 
         <main className="editor-workspace">
           <div className="tabs-bar">
-            {tabs.map((tab) => {
-              const isActive = tab.path === activePath;
-              const isDirty = tab.content !== tab.savedContent;
-              const fileName = tab.path.split("/").pop() ?? tab.path;
-              return (
-                <div
-                  key={tab.path}
-                  className={`editor-tab ${isActive ? "is-active" : ""}`}
-                  onClick={() => setActivePath(tab.path)}
-                >
-                  <span>{fileName}</span>
-                  {isDirty ? <span className="dirty-dot" /> : null}
-                  <button
-                    type="button"
-                    className="tab-close"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closeTab(tab.path);
-                    }}
-                    aria-label={`Fechar ${fileName}`}
+            <div className="tabs-scroll">
+              {tabs.map((tab) => {
+                const isActive = tab.path === activePath;
+                const isDirty = tab.content !== tab.savedContent;
+                const fileName = tab.path.split("/").pop() ?? tab.path;
+                return (
+                  <div
+                    key={tab.path}
+                    className={`editor-tab ${isActive ? "is-active" : ""}`}
+                    onClick={() => setActivePath(tab.path)}
                   >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
+                    <span>{fileName}</span>
+                    {isDirty ? <span className="dirty-dot" /> : null}
+                    <button
+                      type="button"
+                      className="tab-close"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (splitPath === tab.path) setSplitPath(null);
+                        closeTab(tab.path);
+                      }}
+                      aria-label={`Fechar ${fileName}`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {tabs.length > 0 ? (
+              <button
+                type="button"
+                className={`icon-btn ${splitTab ? "is-split-active" : ""}`}
+                onClick={() => {
+                  if (splitTab) {
+                    setSplitPath(null);
+                  } else {
+                    const other = tabs.find((t) => t.path !== activePath) ?? activeTab;
+                    if (other) setSplitPath(other.path);
+                  }
+                }}
+                title="Dividir Editor (Split)"
+              >
+                <Columns2 size={14} />
+              </button>
+            ) : null}
           </div>
 
           {activeTab ? (
@@ -614,28 +641,75 @@ export function App() {
                   </span>
                 ))}
               </div>
-              <div className="editor-container">
-                <CodeEditor
-                  path={activeTab.path}
-                  value={activeTab.content}
-                  theme={settings?.theme ?? "grandoj_dark"}
-                  keymapProfile={settings?.keymap ?? "intellij"}
-                  fontSize={settings?.font_size ?? 13}
-                  tabSize={settings?.tab_size ?? 4}
-                  showLineNumbers={settings?.show_line_numbers ?? true}
-                  wordWrap={settings?.word_wrap ?? false}
-                  liteMode={settings?.lite_mode ?? false}
-                  jumpToLine={jumpToLine}
-                  onChange={(nextValue) => {
-                    setTabs((prev) =>
-                      prev.map((tab) =>
-                        tab.path === activeTab.path ? { ...tab, content: nextValue } : tab,
-                      ),
-                    );
-                  }}
-                  onSave={saveActiveFile}
-                  onCursorChange={(line, col) => setCursor({ line, col })}
-                />
+              <div className={`editor-container ${splitTab ? "is-split" : ""}`}>
+                <div className="editor-pane">
+                  <CodeEditor
+                    path={activeTab.path}
+                    value={activeTab.content}
+                    theme={settings?.theme ?? "grandoj_dark"}
+                    keymapProfile={settings?.keymap ?? "intellij"}
+                    fontSize={settings?.font_size ?? 13}
+                    tabSize={settings?.tab_size ?? 4}
+                    showLineNumbers={settings?.show_line_numbers ?? true}
+                    wordWrap={settings?.word_wrap ?? false}
+                    liteMode={settings?.lite_mode ?? false}
+                    jumpToLine={jumpToLine}
+                    onChange={(nextValue) => {
+                      setTabs((prev) =>
+                        prev.map((tab) =>
+                          tab.path === activeTab.path ? { ...tab, content: nextValue } : tab,
+                        ),
+                      );
+                    }}
+                    onSave={saveActiveFile}
+                    onCursorChange={(line, col) => setCursor({ line, col })}
+                  />
+                </div>
+                {splitTab ? (
+                  <div className="editor-pane split-secondary">
+                    <div className="split-header">
+                      <select
+                        value={splitTab.path}
+                        onChange={(e) => setSplitPath(e.target.value)}
+                        aria-label="Arquivo no painel dividido"
+                      >
+                        {tabs.map((t) => (
+                          <option key={t.path} value={t.path}>
+                            {t.path}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => setSplitPath(null)}
+                        title="Fechar divisão"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                    <CodeEditor
+                      path={splitTab.path}
+                      value={splitTab.content}
+                      theme={settings?.theme ?? "grandoj_dark"}
+                      keymapProfile={settings?.keymap ?? "intellij"}
+                      fontSize={settings?.font_size ?? 13}
+                      tabSize={settings?.tab_size ?? 4}
+                      showLineNumbers={settings?.show_line_numbers ?? true}
+                      wordWrap={settings?.word_wrap ?? false}
+                      liteMode={settings?.lite_mode ?? false}
+                      onChange={(nextValue) => {
+                        setTabs((prev) =>
+                          prev.map((tab) =>
+                            tab.path === splitTab.path ? { ...tab, content: nextValue } : tab,
+                          ),
+                        );
+                      }}
+                      onSave={saveActiveFile}
+                      onCursorChange={() => {}}
+                    />
+                  </div>
+                ) : null}
               </div>
             </>
           ) : (
