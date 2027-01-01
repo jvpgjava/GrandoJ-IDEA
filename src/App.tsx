@@ -1,5 +1,6 @@
 import {
   Braces,
+  Bug,
   Columns2,
   Command,
   Database,
@@ -30,6 +31,7 @@ import {
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { DbPanel } from "./components/DbPanel";
+import { DebugPanel } from "./components/DebugPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { HttpClientPanel } from "./components/HttpClientPanel";
@@ -44,7 +46,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "db" | "ai";
+type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "db" | "debug" | "ai";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -481,6 +483,14 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`rail-btn ${leftPanel === "debug" ? "is-active" : ""}`}
+            onClick={() => setLeftPanel("debug")}
+            title="Depurador (DAP)"
+          >
+            <Bug size={18} />
+          </button>
+          <button
+            type="button"
             className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
             onClick={() => setTerminalOpen((prev) => !prev)}
             title="Terminal e Tarefas (Alt+F12)"
@@ -571,6 +581,15 @@ export function App() {
           )}
 
           {leftPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
+
+          {leftPanel === "debug" && (
+            <DebugPanel
+              activePath={activeTab?.path ?? null}
+              cursorLine={cursor.line}
+              onOpenFileLine={(p, l) => void openFile(p, l)}
+              onStatusMessage={setStatusMessage}
+            />
+          )}
 
           {leftPanel === "ai" && (
             <AiPanel

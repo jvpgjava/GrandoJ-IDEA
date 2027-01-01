@@ -3,6 +3,7 @@ use grandoj_core::{
     CoreError, IdeSettings, WorkspaceInfo, WorkspaceTrustStore, load_json_or_default,
     save_json_atomic,
 };
+use grandoj_dap::{DapAdapterStatus, DapBreakpoint, DapLaunchConfig, DapSessionManager, DapSnapshot};
 use grandoj_db::{DbQueryResult, DbTableInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
@@ -23,6 +24,7 @@ pub struct AppState {
     pub ai_config: Mutex<CreatingJConfig>,
     pub pty_manager: PtyManager,
     pub lsp_manager: LspSessionManager,
+    pub dap_manager: DapSessionManager,
     pub config_dir: PathBuf,
 }
 
@@ -51,6 +53,7 @@ impl Default for AppState {
             ai_config: Mutex::new(ai_config),
             pty_manager: PtyManager::default(),
             lsp_manager: LspSessionManager::default(),
+            dap_manager: DapSessionManager::default(),
             config_dir,
         }
     }
@@ -585,6 +588,53 @@ fn db_execute_query(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn dap_list_adapters() -> Vec<DapAdapterStatus> {
+    grandoj_dap::detect_dap_adapters()
+}
+
+#[tauri::command]
+fn dap_load_launch_configs(state: State<'_, AppState>) -> Result<Vec<DapLaunchConfig>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    Ok(grandoj_dap::load_launch_configs(&root))
+}
+
+#[tauri::command]
+fn dap_toggle_breakpoint(path: String, line: usize, state: State<'_, AppState>) -> Vec<DapBreakpoint> {
+    state.dap_manager.toggle_breakpoint(&path, line)
+}
+
+#[tauri::command]
+fn dap_list_breakpoints(state: State<'_, AppState>) -> Vec<DapBreakpoint> {
+    state.dap_manager.list_breakpoints()
+}
+
+#[tauri::command]
+fn dap_start(
+    adapter_command: String,
+    program: String,
+    args: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<DapSnapshot, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    ensure_trusted(&state, &root)?;
+    state
+        .dap_manager
+        .start_session(&adapter_command, &root, &program, &args)
+}
+
+#[tauri::command]
+fn dap_command(command: String, state: State<'_, AppState>) -> Result<DapSnapshot, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    ensure_trusted(&state, &root)?;
+    state.dap_manager.run_command(&command)
+}
+
+#[tauri::command]
+fn dap_snapshot(state: State<'_, AppState>) -> DapSnapshot {
+    state.dap_manager.snapshot()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -638,6 +688,13 @@ pub fn run() {
             execute_http_request,
             db_list_tables,
             db_execute_query,
+            dap_list_adapters,
+            dap_load_launch_configs,
+            dap_toggle_breakpoint,
+            dap_list_breakpoints,
+            dap_start,
+            dap_command,
+            dap_snapshot,
             ai_get_config,
             ai_save_config,
             ai_system_status,

@@ -1412,3 +1412,10 @@ body,
   padding: 4px 6px;
   background: var(--bg-island);
 }
+
+.dap-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
