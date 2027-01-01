@@ -754,3 +754,74 @@ body,
   font-family: "JetBrains Mono", monospace;
   font-size: 12px;
 }
+
+.lsp-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.lsp-symbol-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.lsp-kind {
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lsp-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lsp-line {
+  color: var(--text-muted);
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.lsp-server-row {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.lsp-server-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lsp-ok {
+  color: var(--accent);
+}
+
+.lsp-missing {
+  color: var(--text-muted);
+}
+
+.lsp-cmd {
+  margin-left: auto;
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lsp-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: monospace;
+}

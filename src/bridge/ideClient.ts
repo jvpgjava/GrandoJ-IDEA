@@ -86,6 +86,20 @@ export interface CommandOutput {
   timed_out: boolean;
 }
 
+export interface LspServerStatus {
+  id: string;
+  language: string;
+  command: string;
+  available: boolean;
+  install_hint: string;
+}
+
+export interface DocumentSymbolItem {
+  name: string;
+  kind: string;
+  line: number;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -377,5 +391,43 @@ export const ideClient = {
       duration_ms: 15,
       timed_out: false,
     };
+  },
+
+  async listLspServers(): Promise<LspServerStatus[]> {
+    if (isTauriRuntime()) {
+      return invoke<LspServerStatus[]>("list_lsp_servers");
+    }
+    return [
+      {
+        id: "rust-analyzer",
+        language: "Rust",
+        command: "rust-analyzer",
+        available: true,
+        install_hint: "rustup component add rust-analyzer",
+      },
+      {
+        id: "typescript-language-server",
+        language: "TypeScript / JavaScript",
+        command: "typescript-language-server",
+        available: false,
+        install_hint: "npm i -g typescript-language-server typescript",
+      },
+    ];
+  },
+
+  async getDocumentOutline(path: string, content: string): Promise<DocumentSymbolItem[]> {
+    if (isTauriRuntime()) {
+      return invoke<DocumentSymbolItem[]>("get_document_outline", { path, content });
+    }
+    const items: DocumentSymbolItem[] = [];
+    content.split("\n").forEach((line, idx) => {
+      const t = line.trim();
+      if (t.startsWith("# ") || t.startsWith("## ")) {
+        items.push({ name: t.replace(/^#+\s*/, ""), kind: "heading", line: idx + 1 });
+      } else if (t.startsWith("pub fn ") || t.startsWith("export function ")) {
+        items.push({ name: t.split("(")[0], kind: "fn", line: idx + 1 });
+      }
+    });
+    return items;
   },
 };

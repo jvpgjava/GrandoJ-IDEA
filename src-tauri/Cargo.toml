@@ -18,6 +18,7 @@ grandoj-core = { path = "../crates/grandoj-core" }
 grandoj-vfs = { path = "../crates/grandoj-vfs" }
 grandoj-git = { path = "../crates/grandoj-git" }
 grandoj-terminal = { path = "../crates/grandoj-terminal" }
+grandoj-lsp = { path = "../crates/grandoj-lsp" }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

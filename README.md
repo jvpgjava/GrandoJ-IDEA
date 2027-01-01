@@ -33,8 +33,11 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | --- | --- | --- |
 | `crates/grandoj-core` | Rust | Configurações da IDE, perfis de atalho (IntelliJ/Vim/Híbrido), temas e metadados de workspace |
 | `crates/grandoj-vfs` | Rust (`ignore`) | Árvore de arquivos respeitando `.gitignore`, leitura/escrita segura e busca universal no projeto |
+| `crates/grandoj-git` | Rust | Status, diff, stage/unstage, commit, troca de branches e histórico recente |
+| `crates/grandoj-terminal` | Rust (`tokio`) | Descoberta automática de tarefas (Cargo, npm/pnpm, Maven, Gradle, Go, Make) e executor de comandos |
+| `crates/grandoj-lsp` | Rust (`serde_json`) | Detecção de servidores LSP locais, framing JSON-RPC (`Content-Length`) e outline leve de símbolos |
 | `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), comandos assíncronos e empacotamento multiplataforma |
-| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador, abas, breadcrumbs, editor, busca universal, paleta de ações e status bar) |
+| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador, abas, breadcrumbs, editor, Git, terminal, LSP, busca universal e paleta de ações) |
 
 ---
 
@@ -42,11 +45,11 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 
 - [x] **Etapa 1 — Núcleo e Workspace (`grandoj-core`)**: estrutura do workspace Rust, configurações, perfis de atalhos e temas.
 - [x] **Etapa 2 — VFS e Busca (`grandoj-vfs`)**: árvore de diretórios rápida respeitando `.gitignore`, abertura/salvamento de arquivos e busca no projeto.
-- [x] **Etapa 3 — Shell Desktop (`src-tauri`)**: comandos Tauri tipados e servidor local opcional para preview web em desenvolvimento.
+- [x] **Etapa 3 — Shell Desktop (`src-tauri`)**: comandos Tauri tipados e ponte nativa para o WebView.
 - [x] **Etapa 4 — Interface Base da IDE (`src/`)**: layout estilo IntelliJ/GrandoJ, explorador clicável, editor CodeMirror 6 com abas e destaque de sintaxe, paleta de ações e busca universal.
-- [ ] **Etapa 5 — Git Integrado (`grandoj-git`)**: status por arquivo, diff por hunk, stage/unstage, commit e branches.
-- [ ] **Etapa 6 — Terminal Integrado e Tarefas (`grandoj-terminal`)**: múltiplas sessões de terminal e detecção automática de tarefas (Maven, Gradle, npm, Cargo, Go, Python).
-- [ ] **Etapa 7 — LSP e Inteligência de Código (`grandoj-lsp`)**: diagnósticos, go-to-definition, referências, hover e autocomplete via Language Server Protocol.
+- [x] **Etapa 5 — Git Integrado (`grandoj-git`)**: status por arquivo, diff, stage/unstage, commit, troca de branches e log recente.
+- [x] **Etapa 6 — Terminal Integrado e Tarefas (`grandoj-terminal`)**: múltiplas sessões no dock inferior (`Alt+F12`) e detecção automática de tarefas (Cargo, npm/pnpm, Maven, Gradle, Go, Python, Make).
+- [x] **Etapa 7 — LSP e Inteligência de Código (`grandoj-lsp`)**: detecção de servidores LSP locais sem download automático, framing JSON-RPC e outline leve de símbolos por arquivo.
 - [ ] **Etapa 8 — Integração com IA do CreatingJ**: chat contextual, explicação de erros, geração de testes e refatoração com preview em diff usando a API hospedada do CreatingJ.
 
 ---

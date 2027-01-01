@@ -1,5 +1,6 @@
 use grandoj_core::{IdeSettings, WorkspaceInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
+use grandoj_lsp::{DocumentSymbolItem, LspServerStatus};
 use grandoj_terminal::{CommandOutput, DiscoveredTask};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
@@ -173,6 +174,16 @@ async fn run_terminal_command(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn list_lsp_servers() -> Vec<LspServerStatus> {
+    grandoj_lsp::detect_installed_servers()
+}
+
+#[tauri::command]
+fn get_document_outline(path: String, content: String) -> Vec<DocumentSymbolItem> {
+    grandoj_lsp::extract_outline_symbols(&path, &content)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -196,6 +207,8 @@ pub fn run() {
             discover_workspace_tasks,
             run_workspace_task,
             run_terminal_command,
+            list_lsp_servers,
+            get_document_outline,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");

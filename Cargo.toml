@@ -5,6 +5,7 @@ members = [
     "crates/grandoj-vfs",
     "crates/grandoj-git",
     "crates/grandoj-terminal",
+    "crates/grandoj-lsp",
     "src-tauri",
 ]
 

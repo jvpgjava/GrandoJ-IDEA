@@ -1,4 +1,5 @@
 import {
+  Braces,
   Command,
   FolderTree,
   GitBranch,
@@ -21,6 +22,7 @@ import {
 import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
+import { LspPanel } from "./components/LspPanel";
 import { TerminalDock } from "./components/TerminalPanel";
 import { detectLanguageLabel } from "./utils/languages";
 
@@ -30,7 +32,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "ai";
+type LeftPanel = "project" | "search" | "git" | "lsp" | "ai";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -248,6 +250,14 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`rail-btn ${leftPanel === "lsp" ? "is-active" : ""}`}
+            onClick={() => setLeftPanel("lsp")}
+            title="Estrutura & LSP"
+          >
+            <Braces size={18} />
+          </button>
+          <button
+            type="button"
             className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
             onClick={() => setTerminalOpen((prev) => !prev)}
             title="Terminal e Tarefas (Alt+F12)"
@@ -311,6 +321,13 @@ export function App() {
               onOpenFile={openFile}
               onBranchChange={setBranch}
               onStatusMessage={setStatusMessage}
+            />
+          )}
+
+          {leftPanel === "lsp" && (
+            <LspPanel
+              activePath={activeTab?.path ?? null}
+              activeContent={activeTab?.content ?? ""}
             />
           )}
 
