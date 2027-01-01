@@ -3,7 +3,7 @@ use grandoj_core::{
     save_json_atomic,
 };
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
-use grandoj_lsp::{DocumentSymbolItem, LspServerStatus};
+use grandoj_lsp::{DiagnosticItem, DocumentSymbolItem, LspHoverResult, LspServerStatus};
 use grandoj_terminal::{CommandOutput, DiscoveredTask};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
@@ -276,6 +276,50 @@ fn get_document_outline(path: String, content: String) -> Vec<DocumentSymbolItem
     grandoj_lsp::extract_outline_symbols(&path, &content)
 }
 
+#[tauri::command]
+fn get_file_diagnostics(path: String, content: String) -> Vec<DiagnosticItem> {
+    grandoj_lsp::check_quick_diagnostics(&path, &content)
+}
+
+#[tauri::command]
+async fn query_lsp_hover(
+    path: String,
+    content: String,
+    line: u32,
+    col: u32,
+    state: State<'_, AppState>,
+) -> Result<Option<LspHoverResult>, String> {
+    let root = {
+        let guard = state.workspace_root.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    ensure_trusted(&state, &root)?;
+
+    let Some((cmd, args, lang_id)) = grandoj_lsp::find_server_for_path(&path) else {
+        return Ok(None);
+    };
+    let servers = grandoj_lsp::detect_installed_servers();
+    if !servers.iter().any(|s| s.command == cmd && s.available) {
+        return Ok(None);
+    }
+
+    let file_uri = format!("file://{}", root.join(&path).to_string_lossy());
+    let line_zero = line.saturating_sub(1);
+    let col_zero = col.saturating_sub(1);
+
+    Ok(grandoj_lsp::query_stdio_hover(
+        cmd,
+        args,
+        &root,
+        &file_uri,
+        lang_id,
+        &content,
+        line_zero,
+        col_zero,
+        std::time::Duration::from_secs(3),
+    ))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -308,6 +352,8 @@ pub fn run() {
             run_terminal_command,
             list_lsp_servers,
             get_document_outline,
+            get_file_diagnostics,
+            query_lsp_hover,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");
