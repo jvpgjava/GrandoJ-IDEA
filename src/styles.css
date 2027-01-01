@@ -1413,6 +1413,55 @@ body,
   background: var(--bg-island);
 }
 
+.ai-user-badge {
+  font-size: 11px;
+  color: var(--status-ok);
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--status-ok) 12%, transparent);
+}
+
+.ai-diff-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ai-diff-box {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  padding: 5px 6px;
+}
+
+.ai-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ai-diff-buttons {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ai-diff-preview {
+  margin: 6px 0 0;
+  max-height: 180px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 4px;
+}
+
 .dap-panel {
   display: flex;
   flex-direction: column;

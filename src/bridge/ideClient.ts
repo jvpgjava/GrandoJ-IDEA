@@ -166,6 +166,9 @@ export interface CreatingJConfig {
   api_base_url: string;
   web_app_url: string;
   access_token: string;
+  refresh_token?: string;
+  user_email?: string | null;
+  client_id?: string;
   max_context_bytes: number;
 }
 
@@ -307,6 +310,15 @@ let mockGitStatus: GitStatusSummary = {
 
 let mockBranches: GitBranch[] = [{ name: "main", is_current: true }];
 const mockBreakpoints: DapBreakpoint[] = [];
+let mockAiConfig: CreatingJConfig = {
+  api_base_url: "http://127.0.0.1:8080",
+  web_app_url: "http://localhost:4200",
+  access_token: "",
+  refresh_token: "",
+  user_email: null,
+  client_id: "creatingj-jetbrains",
+  max_context_bytes: 65536,
+};
 let mockCommits: GitCommitEntry[] = [
   {
     hash: "0000000000000000000000000000000000000001",
@@ -854,19 +866,41 @@ export const ideClient = {
     if (isTauriRuntime()) {
       return invoke<CreatingJConfig>("ai_get_config");
     }
-    return {
-      api_base_url: "http://127.0.0.1:8080",
-      web_app_url: "http://localhost:4200",
-      access_token: "",
-      max_context_bytes: 65536,
-    };
+    return { ...mockAiConfig };
   },
 
   async aiSaveConfig(config: CreatingJConfig): Promise<CreatingJConfig> {
     if (isTauriRuntime()) {
       return invoke<CreatingJConfig>("ai_save_config", { config });
     }
-    return { ...config };
+    mockAiConfig = { ...config };
+    return { ...mockAiConfig };
+  },
+
+  async aiPkceLogin(): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_pkce_login");
+    }
+    mockAiConfig = {
+      ...mockAiConfig,
+      access_token: "preview-pkce-jwt-token",
+      refresh_token: "preview-pkce-refresh-token",
+      user_email: "jvpgjava@creatingj.dev",
+    };
+    return { ...mockAiConfig };
+  },
+
+  async aiRefreshToken(): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_refresh_token");
+    }
+    mockAiConfig = {
+      ...mockAiConfig,
+      access_token: "preview-refreshed-jwt-token",
+      refresh_token: "preview-refreshed-refresh-token",
+      user_email: mockAiConfig.user_email ?? "jvpgjava@creatingj.dev",
+    };
+    return { ...mockAiConfig };
   },
 
   async aiSystemStatus(): Promise<CreatingJSystemStatus> {

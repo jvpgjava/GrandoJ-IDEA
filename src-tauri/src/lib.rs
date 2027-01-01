@@ -568,6 +568,44 @@ async fn ai_send_message(
 }
 
 #[tauri::command]
+async fn ai_pkce_login(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let (_authorize_url, pair) = grandoj_ai::login_pkce_interactive(&cfg, 180)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.access_token = pair.access_token;
+    guard.refresh_token = pair.refresh_token;
+    guard.user_email = Some(pair.email);
+    save_json_atomic(&state.config_dir.join("creatingj.json"), &*guard)
+        .map_err(|e| e.to_string())?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+async fn ai_refresh_token(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let pair = grandoj_ai::refresh_access_token(&cfg)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.access_token = pair.access_token;
+    guard.refresh_token = pair.refresh_token;
+    guard.user_email = Some(pair.email);
+    save_json_atomic(&state.config_dir.join("creatingj.json"), &*guard)
+        .map_err(|e| e.to_string())?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
 fn db_list_tables(
     db_path: String,
     state: State<'_, AppState>,
@@ -701,6 +739,8 @@ pub fn run() {
             ai_list_conversations,
             ai_create_conversation,
             ai_send_message,
+            ai_pkce_login,
+            ai_refresh_token,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");
