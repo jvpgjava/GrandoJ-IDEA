@@ -14,10 +14,15 @@ interface CodeEditorProps {
   fontSize: number;
   tabSize: number;
   showLineNumbers: boolean;
+  wordWrap: boolean;
+  liteMode: boolean;
+  jumpToLine?: { line: number; seq: number } | null;
   onChange: (nextValue: string) => void;
   onSave: () => void;
   onCursorChange: (line: number, col: number) => void;
 }
+
+const MAX_HIGHLIGHT_CHARS = 500_000;
 
 export function CodeEditor({
   path,
@@ -26,6 +31,9 @@ export function CodeEditor({
   fontSize,
   tabSize,
   showLineNumbers,
+  wordWrap,
+  liteMode,
+  jumpToLine,
   onChange,
   onSave,
   onCursorChange,
@@ -34,6 +42,8 @@ export function CodeEditor({
   const viewRef = useRef<EditorView | null>(null);
   const callbacksRef = useRef({ onChange, onSave, onCursorChange });
   callbacksRef.current = { onChange, onSave, onCursorChange };
+
+  const skipHeavyHighlight = liteMode || value.length > MAX_HIGHLIGHT_CHARS;
 
   useEffect(() => {
     const parent = containerRef.current;
@@ -54,7 +64,7 @@ export function CodeEditor({
         },
       ]),
       indentUnit.of(" ".repeat(tabSize)),
-      ...getLanguageExtension(path),
+      ...(skipHeavyHighlight ? [] : getLanguageExtension(path)),
       EditorView.theme({
         "&": {
           height: "100%",
@@ -78,6 +88,9 @@ export function CodeEditor({
     if (showLineNumbers) {
       extensions.push(lineNumbers());
     }
+    if (wordWrap) {
+      extensions.push(EditorView.lineWrapping);
+    }
     if (theme === "grandoj_dark") {
       extensions.push(oneDark);
     }
@@ -94,7 +107,7 @@ export function CodeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [path, theme, fontSize, tabSize, showLineNumbers]);
+  }, [path, theme, fontSize, tabSize, showLineNumbers, wordWrap, skipHeavyHighlight]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -106,6 +119,18 @@ export function CodeEditor({
       });
     }
   }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !jumpToLine) return;
+    const clampedLine = Math.max(1, Math.min(jumpToLine.line, view.state.doc.lines));
+    const lineInfo = view.state.doc.line(clampedLine);
+    view.dispatch({
+      selection: { anchor: lineInfo.from },
+      effects: EditorView.scrollIntoView(lineInfo.from, { y: "center" }),
+    });
+    view.focus();
+  }, [jumpToLine]);
 
   return <div ref={containerRef} className="editor-host" />;
 }

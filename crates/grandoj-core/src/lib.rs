@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Perfil de atalhos ativo na IDE.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -22,6 +24,7 @@ pub enum IdeTheme {
 
 /// Configurações globais do GrandoJ-IDEA.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct IdeSettings {
     pub keymap: KeymapProfile,
     pub theme: IdeTheme,
@@ -31,6 +34,8 @@ pub struct IdeSettings {
     pub show_line_numbers: bool,
     pub word_wrap: bool,
     pub auto_save: bool,
+    pub lite_mode: bool,
+    pub mask_env_values: bool,
 }
 
 impl Default for IdeSettings {
@@ -44,6 +49,8 @@ impl Default for IdeSettings {
             show_line_numbers: true,
             word_wrap: false,
             auto_save: false,
+            lite_mode: false,
+            mask_env_values: true,
         }
     }
 }
@@ -71,6 +78,60 @@ impl WorkspaceInfo {
             trust_approved: false,
         }
     }
+
+    pub fn with_trust(mut self, trusted: bool) -> Self {
+        self.trust_approved = trusted;
+        self
+    }
+}
+
+/// Armazena workspaces confiáveis usando caminhos canônicos para evitar bypass por symlink.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceTrustStore {
+    pub trusted_roots: BTreeSet<String>,
+}
+
+impl WorkspaceTrustStore {
+    pub fn canonical_key(path: &Path) -> Result<String, CoreError> {
+        let canonical = fs::canonicalize(path)?;
+        Ok(canonical.to_string_lossy().into_owned())
+    }
+
+    pub fn is_trusted(&self, path: &Path) -> bool {
+        Self::canonical_key(path)
+            .map(|key| self.trusted_roots.contains(&key))
+            .unwrap_or(false)
+    }
+
+    pub fn set_trusted(&mut self, path: &Path, trusted: bool) -> Result<bool, CoreError> {
+        let key = Self::canonical_key(path)?;
+        if trusted {
+            self.trusted_roots.insert(key);
+        } else {
+            self.trusted_roots.remove(&key);
+        }
+        Ok(trusted)
+    }
+}
+
+/// Escreve um valor JSON de forma atômica (arquivo temporário + rename).
+pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), CoreError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    let json = serde_json::to_string_pretty(value)?;
+    fs::write(&tmp, json)?;
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
+/// Carrega JSON de configuração ou retorna o padrão caso não exista.
+pub fn load_json_or_default<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<T>(&raw).ok())
+        .unwrap_or_default()
 }
 
 /// Erros de domínio compartilhados do núcleo da IDE.
@@ -78,6 +139,8 @@ impl WorkspaceInfo {
 pub enum CoreError {
     #[error("caminho inválido ou fora do workspace: {0}")]
     InvalidPath(String),
+    #[error("workspace não confiável: aprove a execução antes de rodar comandos ou tarefas")]
+    UntrustedWorkspace,
     #[error("falha de E/S: {0}")]
     Io(#[from] std::io::Error),
     #[error("falha ao serializar configuração: {0}")]
@@ -87,6 +150,17 @@ pub enum CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("grandoj_core_{name}_{nanos}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
 
     #[test]
     fn default_settings_use_intellij_keymap_and_dark_theme() {
@@ -95,6 +169,8 @@ mod tests {
         assert_eq!(settings.theme, IdeTheme::GrandojDark);
         assert_eq!(settings.tab_size, 4);
         assert!(settings.insert_spaces);
+        assert!(!settings.lite_mode);
+        assert!(settings.mask_env_values);
     }
 
     #[test]
@@ -105,10 +181,33 @@ mod tests {
     }
 
     #[test]
-    fn settings_roundtrip_json() {
-        let original = IdeSettings::default();
-        let json = serde_json::to_string(&original).expect("serialize settings");
-        let parsed: IdeSettings = serde_json::from_str(&json).expect("deserialize settings");
-        assert_eq!(original, parsed);
+    fn settings_roundtrip_and_atomic_persistence() {
+        let dir = make_temp_dir("settings");
+        let path = dir.join("settings.json");
+
+        let mut original = IdeSettings::default();
+        original.lite_mode = true;
+        original.font_size = 15;
+
+        save_json_atomic(&path, &original).expect("save atomic");
+        let loaded: IdeSettings = load_json_or_default(&path);
+        assert_eq!(original, loaded);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trust_store_tracks_canonical_paths() {
+        let dir = make_temp_dir("trust");
+        let mut store = WorkspaceTrustStore::default();
+        assert!(!store.is_trusted(&dir));
+
+        store.set_trusted(&dir, true).expect("trust");
+        assert!(store.is_trusted(&dir));
+
+        store.set_trusted(&dir, false).expect("revoke");
+        assert!(!store.is_trusted(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

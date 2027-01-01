@@ -6,10 +6,13 @@ import {
   Moon,
   Save,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sun,
   Terminal,
   X,
+  Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -44,9 +47,12 @@ export function App() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [branch, setBranch] = useState<string>("main");
   const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
+  const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
   const [statusMessage, setStatusMessage] = useState("Pronto");
 
   const activeTab = useMemo(
@@ -59,11 +65,19 @@ export function App() {
     [tabs],
   );
 
+  const refreshTree = useCallback(async () => {
+    const tree = await ideClient.listTree();
+    setEntries(tree);
+  }, []);
+
   const openFile = useCallback(
-    async (path: string) => {
+    async (path: string, line?: number) => {
       const existing = tabs.find((t) => t.path === path);
       if (existing) {
         setActivePath(path);
+        if (line) {
+          setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }));
+        }
         return;
       }
       const file = await ideClient.readFile(path);
@@ -72,6 +86,9 @@ export function App() {
         { path: file.path, content: file.content, savedContent: file.content },
       ]);
       setActivePath(file.path);
+      if (line) {
+        setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }));
+      }
     },
     [tabs],
   );
@@ -104,6 +121,82 @@ export function App() {
     setSettings(updated);
   }, [settings]);
 
+  const toggleLiteMode = useCallback(async () => {
+    if (!settings) return;
+    const updated = await ideClient.updateSettings({ ...settings, lite_mode: !settings.lite_mode });
+    setSettings(updated);
+    setStatusMessage(updated.lite_mode ? "Modo Lite ativado" : "Modo Padrão ativado");
+  }, [settings]);
+
+  const toggleTrust = useCallback(async () => {
+    if (!workspace) return;
+    const updated = await ideClient.setWorkspaceTrust(!workspace.trust_approved);
+    setWorkspace(updated);
+    setStatusMessage(
+      updated.trust_approved
+        ? "Workspace aprovado para tarefas e terminal"
+        : "Workspace em modo seguro (não confiável)",
+    );
+  }, [workspace]);
+
+  const handleCreateFile = useCallback(
+    async (path: string) => {
+      try {
+        await ideClient.createFile(path, "");
+        await refreshTree();
+        await openFile(path);
+        setStatusMessage(`Arquivo criado: ${path}`);
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [openFile, refreshTree],
+  );
+
+  const handleCreateDir = useCallback(
+    async (path: string) => {
+      try {
+        await ideClient.createDir(path);
+        await refreshTree();
+        setStatusMessage(`Pasta criada: ${path}`);
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [refreshTree],
+  );
+
+  const handleRenamePath = useCallback(
+    async (fromPath: string, toPath: string) => {
+      try {
+        await ideClient.renamePath(fromPath, toPath);
+        setTabs((prev) =>
+          prev.map((t) => (t.path === fromPath ? { ...t, path: toPath } : t)),
+        );
+        if (activePath === fromPath) setActivePath(toPath);
+        await refreshTree();
+        setStatusMessage(`Renomeado para: ${toPath}`);
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [activePath, refreshTree],
+  );
+
+  const handleDeletePath = useCallback(
+    async (path: string) => {
+      try {
+        await ideClient.deletePath(path);
+        closeTab(path);
+        await refreshTree();
+        setStatusMessage(`Excluído: ${path}`);
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [refreshTree],
+  );
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -121,12 +214,15 @@ export function App() {
         setBranch(git.branch);
       }
 
-      const firstFile = tree.find((e) => !e.is_dir && e.path === "README.md") ?? tree.find((e) => !e.is_dir);
-      if (firstFile) {
-        const file = await ideClient.readFile(firstFile.path);
-        if (!active) return;
-        setTabs([{ path: file.path, content: file.content, savedContent: file.content }]);
-        setActivePath(file.path);
+      if (!cfg.lite_mode) {
+        const firstFile =
+          tree.find((e) => !e.is_dir && e.path === "README.md") ?? tree.find((e) => !e.is_dir);
+        if (firstFile) {
+          const file = await ideClient.readFile(firstFile.path);
+          if (!active) return;
+          setTabs([{ path: file.path, content: file.content, savedContent: file.content }]);
+          setActivePath(file.path);
+        }
       }
     })();
     return () => {
@@ -135,16 +231,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!paletteOpen) return;
+    ideClient
+      .findFiles(paletteQuery, 12)
+      .then(setQuickFiles)
+      .catch(() => setQuickFiles([]));
+  }, [paletteOpen, paletteQuery]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setLeftPanel("search");
       } else if (
-        (event.ctrlKey || event.metaKey) &&
-        event.shiftKey &&
-        event.key.toLowerCase() === "a"
+        ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a") ||
+        ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")
       ) {
         event.preventDefault();
+        setPaletteQuery("");
         setPaletteOpen((prev) => !prev);
       } else if (event.altKey && event.key === "F12") {
         event.preventDefault();
@@ -180,6 +284,15 @@ export function App() {
             <GitBranch size={13} />
             {branch}
           </span>
+          <button
+            type="button"
+            className={`trust-pill ${workspace?.trust_approved ? "is-trusted" : "is-untrusted"}`}
+            onClick={toggleTrust}
+            title="Alternar confiança do workspace para execução de tarefas e terminal"
+          >
+            {workspace?.trust_approved ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+            {workspace?.trust_approved ? "Confiável" : "Modo Seguro"}
+          </button>
         </div>
 
         <div className="toolbar-actions">
@@ -195,11 +308,23 @@ export function App() {
           <button
             type="button"
             className="toolbar-btn"
-            onClick={() => setPaletteOpen(true)}
-            title="Paleta de ações (Ctrl+Shift+A)"
+            onClick={() => {
+              setPaletteQuery("");
+              setPaletteOpen(true);
+            }}
+            title="Busca Universal e Ações (Ctrl+K)"
           >
             <Command size={14} />
-            Ações
+            Ir / Ações
+          </button>
+          <button
+            type="button"
+            className={`toolbar-btn ${settings?.lite_mode ? "is-accent" : ""}`}
+            onClick={toggleLiteMode}
+            title="Alternar Modo Lite (menor uso de memória)"
+          >
+            <Zap size={14} />
+            {settings?.lite_mode ? "Lite ON" : "Lite"}
           </button>
           <button
             type="button"
@@ -221,6 +346,18 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {workspace && !workspace.trust_approved ? (
+        <div className="trust-banner">
+          <span>
+            Workspace aberto em <strong>Modo Seguro</strong>: comandos no terminal e tarefas do
+            projeto só rodam após sua aprovação.
+          </span>
+          <button type="button" className="mini-btn is-accent" onClick={toggleTrust}>
+            Confiar neste workspace
+          </button>
+        </div>
+      ) : null}
 
       <div className="ide-main">
         <aside className="tool-rail" aria-label="Painéis laterais">
@@ -268,7 +405,7 @@ export function App() {
             type="button"
             className={`rail-btn ${leftPanel === "ai" ? "is-active" : ""}`}
             onClick={() => setLeftPanel("ai")}
-            title="CreatingJ AI (Etapa 8)"
+            title="CreatingJ AI"
           >
             <Sparkles size={18} />
           </button>
@@ -282,7 +419,11 @@ export function App() {
                 entries={entries}
                 activePath={activePath}
                 dirtyPaths={dirtyPaths}
-                onOpenFile={openFile}
+                onOpenFile={(p) => openFile(p)}
+                onCreateFile={handleCreateFile}
+                onCreateDir={handleCreateDir}
+                onRenamePath={handleRenamePath}
+                onDeletePath={handleDeletePath}
               />
             </>
           )}
@@ -304,7 +445,7 @@ export function App() {
                     key={`${hit.path}:${hit.line}:${idx}`}
                     type="button"
                     className="search-hit"
-                    onClick={() => openFile(hit.path)}
+                    onClick={() => openFile(hit.path, hit.line)}
                   >
                     <span className="hit-path">
                       {hit.path}:{hit.line}
@@ -318,7 +459,7 @@ export function App() {
 
           {leftPanel === "git" && (
             <GitPanel
-              onOpenFile={openFile}
+              onOpenFile={(p) => openFile(p)}
               onBranchChange={setBranch}
               onStatusMessage={setStatusMessage}
             />
@@ -328,13 +469,16 @@ export function App() {
             <LspPanel
               activePath={activeTab?.path ?? null}
               activeContent={activeTab?.content ?? ""}
+              onJumpToLine={(line) =>
+                setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
+              }
             />
           )}
 
           {leftPanel === "ai" && (
             <div className="panel-placeholder">
               <strong>CreatingJ AI</strong>
-              <p>Previsto para a Etapa 8: integração direta com a API hospedada do CreatingJ.</p>
+              <p>Integração direta com a API hospedada do CreatingJ na próxima PR.</p>
             </div>
           )}
         </aside>
@@ -373,8 +517,8 @@ export function App() {
             <>
               <div className="breadcrumbs-bar">
                 <span>{workspace?.name ?? "workspace"}</span>
-                {activeTab.path.split("/").map((segment) => (
-                  <span key={segment} className="crumb-segment">
+                {activeTab.path.split("/").map((segment, idx) => (
+                  <span key={`${segment}-${idx}`} className="crumb-segment">
                     / {segment}
                   </span>
                 ))}
@@ -387,6 +531,9 @@ export function App() {
                   fontSize={settings?.font_size ?? 13}
                   tabSize={settings?.tab_size ?? 4}
                   showLineNumbers={settings?.show_line_numbers ?? true}
+                  wordWrap={settings?.word_wrap ?? false}
+                  liteMode={settings?.lite_mode ?? false}
+                  jumpToLine={jumpToLine}
                   onChange={(nextValue) => {
                     setTabs((prev) =>
                       prev.map((tab) =>
@@ -402,7 +549,7 @@ export function App() {
           ) : (
             <div className="empty-editor">
               <h2>GrandoJ-IDEA</h2>
-              <p>Selecione um arquivo no explorador ou pressione Ctrl+Shift+F para buscar.</p>
+              <p>Pressione Ctrl+K para abrir qualquer arquivo ou Ctrl+Shift+F para buscar texto.</p>
             </div>
           )}
 
@@ -419,6 +566,7 @@ export function App() {
         <div className="status-left">
           <span>{statusMessage}</span>
           <span>Keymap: {settings?.keymap ?? "intellij"}</span>
+          {settings?.lite_mode ? <span className="status-accent">Modo Lite</span> : null}
         </div>
         <div className="status-right">
           {activeTab ? (
@@ -437,47 +585,74 @@ export function App() {
       {paletteOpen ? (
         <div className="palette-backdrop" onClick={() => setPaletteOpen(false)}>
           <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="panel-header">PALETA DE AÇÕES (GrandoJ-IDEA)</div>
-            <button
-              type="button"
-              className="palette-item"
-              onClick={() => {
-                setLeftPanel("project");
-                setPaletteOpen(false);
-              }}
-            >
-              Abrir Explorador de Projeto
-            </button>
-            <button
-              type="button"
-              className="palette-item"
-              onClick={() => {
-                setLeftPanel("search");
-                setPaletteOpen(false);
-              }}
-            >
-              Busca Universal no Workspace (Ctrl+Shift+F)
-            </button>
-            <button
-              type="button"
-              className="palette-item"
-              onClick={() => {
-                toggleTheme();
-                setPaletteOpen(false);
-              }}
-            >
-              Alternar Tema (GrandoJ Dark / Light)
-            </button>
-            <button
-              type="button"
-              className="palette-item"
-              onClick={() => {
-                saveActiveFile();
-                setPaletteOpen(false);
-              }}
-            >
-              Salvar Arquivo Atual (Ctrl+S)
-            </button>
+            <div className="panel-header">BUSCA UNIVERSAL &amp; AÇÕES (Ctrl+K)</div>
+            <div className="search-box">
+              <input
+                type="text"
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder="Digite o nome de um arquivo ou escolha uma ação..."
+              />
+            </div>
+            <div className="palette-scroll">
+              <div className="git-section-title">ARQUIVOS ({quickFiles.length})</div>
+              {quickFiles.map((file) => (
+                <button
+                  key={file.path}
+                  type="button"
+                  className="palette-item"
+                  onClick={() => {
+                    void openFile(file.path);
+                    setPaletteOpen(false);
+                  }}
+                >
+                  <span>{file.name}</span>
+                  <span className="palette-sub">{file.path}</span>
+                </button>
+              ))}
+              <div className="git-section-title">AÇÕES RÁPIDAS</div>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  setTerminalOpen((p) => !p);
+                  setPaletteOpen(false);
+                }}
+              >
+                Alternar Terminal &amp; Tarefas (Alt+F12)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  void toggleLiteMode();
+                  setPaletteOpen(false);
+                }}
+              >
+                Alternar Modo Lite (Baixo Consumo)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  void toggleTheme();
+                  setPaletteOpen(false);
+                }}
+              >
+                Alternar Tema (GrandoJ Dark / Light)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  void saveActiveFile();
+                  setPaletteOpen(false);
+                }}
+              >
+                Salvar Arquivo Atual (Ctrl+S)
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

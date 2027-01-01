@@ -12,6 +12,8 @@ export interface IdeSettings {
   show_line_numbers: boolean;
   word_wrap: boolean;
   auto_save: boolean;
+  lite_mode: boolean;
+  mask_env_values: boolean;
 }
 
 export interface WorkspaceInfo {
@@ -131,7 +133,11 @@ let mockSettings: IdeSettings = {
   show_line_numbers: true,
   word_wrap: false,
   auto_save: false,
+  lite_mode: false,
+  mask_env_values: true,
 };
+
+let mockWorkspaceTrust = true;
 
 let mockGitStatus: GitStatusSummary = {
   is_repo: true,
@@ -197,7 +203,19 @@ export const ideClient = {
     return {
       name: "GrandoJ-IDEA",
       root_path: "/workspace/GrandoJ-IDEA",
-      trust_approved: true,
+      trust_approved: mockWorkspaceTrust,
+    };
+  },
+
+  async setWorkspaceTrust(trusted: boolean): Promise<WorkspaceInfo> {
+    if (isTauriRuntime()) {
+      return invoke<WorkspaceInfo>("set_workspace_trust", { trusted });
+    }
+    mockWorkspaceTrust = trusted;
+    return {
+      name: "GrandoJ-IDEA",
+      root_path: "/workspace/GrandoJ-IDEA",
+      trust_approved: mockWorkspaceTrust,
     };
   },
 
@@ -224,6 +242,16 @@ export const ideClient = {
     return maxDepth ? all.filter((e) => e.depth <= maxDepth) : all;
   },
 
+  async findFiles(query: string, limit = 50): Promise<FileEntry[]> {
+    if (isTauriRuntime()) {
+      return invoke<FileEntry[]>("find_workspace_files", { query, limit });
+    }
+    const q = query.trim().toLowerCase();
+    return buildMockTree()
+      .filter((e) => !e.is_dir && (!q || e.path.toLowerCase().includes(q)))
+      .slice(0, limit);
+  },
+
   async readFile(path: string): Promise<FileContent> {
     if (isTauriRuntime()) {
       return invoke<FileContent>("read_workspace_file", { path });
@@ -246,6 +274,37 @@ export const ideClient = {
         ],
       };
     }
+  },
+
+  async createFile(path: string, initialContent = ""): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("create_workspace_file", { path, initialContent });
+    }
+    mockFiles.set(path, initialContent);
+  },
+
+  async createDir(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("create_workspace_dir", { path });
+    }
+  },
+
+  async renamePath(fromPath: string, toPath: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("rename_workspace_path", { fromPath, toPath });
+    }
+    const content = mockFiles.get(fromPath);
+    if (content !== undefined) {
+      mockFiles.delete(fromPath);
+      mockFiles.set(toPath, content);
+    }
+  },
+
+  async deletePath(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("delete_workspace_path", { path });
+    }
+    mockFiles.delete(path);
   },
 
   async search(query: string, limit = 80): Promise<SearchMatch[]> {

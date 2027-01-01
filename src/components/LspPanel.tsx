@@ -9,9 +9,10 @@ import {
 interface LspPanelProps {
   activePath: string | null;
   activeContent: string;
+  onJumpToLine: (line: number) => void;
 }
 
-export function LspPanel({ activePath, activeContent }: LspPanelProps) {
+export function LspPanel({ activePath, activeContent, onJumpToLine }: LspPanelProps) {
   const [servers, setServers] = useState<LspServerStatus[]>([]);
   const [symbols, setSymbols] = useState<DocumentSymbolItem[]>([]);
 
@@ -44,12 +45,17 @@ export function LspPanel({ activePath, activeContent }: LspPanelProps) {
           <div className="task-empty">Nenhum símbolo encontrado neste arquivo.</div>
         ) : (
           symbols.map((sym, idx) => (
-            <div key={`${sym.name}:${sym.line}:${idx}`} className="lsp-symbol-row">
+            <button
+              key={`${sym.name}:${sym.line}:${idx}`}
+              type="button"
+              className="lsp-symbol-row lsp-symbol-btn"
+              onClick={() => onJumpToLine(sym.line)}
+            >
               <Code2 size={12} />
               <span className="lsp-kind">{sym.kind}</span>
               <span className="lsp-name">{sym.name}</span>
               <span className="lsp-line">:{sym.line}</span>
-            </div>
+            </button>
           ))
         )}
 
