@@ -1,0 +1,12 @@
+[package]
+name = "grandoj-db"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+grandoj-core = { path = "../grandoj-core" }
+grandoj-vfs = { path = "../grandoj-vfs" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde.workspace = true

@@ -37,9 +37,10 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | `crates/grandoj-terminal` | Rust (`tokio`) | Descoberta automática de tarefas (Cargo, npm/pnpm, Maven, Gradle, Go, Make) e executor de comandos |
 | `crates/grandoj-lsp` | Rust (`serde_json`) | Detecção de servidores LSP locais, framing JSON-RPC (`Content-Length`), diagnósticos rápidos e hover stdio |
 | `crates/grandoj-http` | Rust (`reqwest`) | Parser `.http` e cliente HTTP assíncrono com formatação automática de JSON |
+| `crates/grandoj-db` | Rust (`rusqlite` bundled) | Cliente SQLite integrado para listar tabelas, schemas e executar consultas SQL |
 | `crates/grandoj-ai` | Rust (`reqwest`) | Integração com a API `/api/v1` e stream SSE do **CreatingJ AI** com redação de segredos |
 | `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), Workspace Trust persistente e empacotamento multiplataforma |
-| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador com CRUD, abas, Git, terminal, LSP, Cliente HTTP, CreatingJ AI, Busca Universal `Ctrl+K` e Configurações `Ctrl+,`) |
+| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador com CRUD, abas, Git, terminal, LSP, Cliente HTTP, Banco SQLite, CreatingJ AI, modo Vim, `Ctrl+K` e `Ctrl+,`) |
 
 ---
 

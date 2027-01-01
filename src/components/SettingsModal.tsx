@@ -14,7 +14,13 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
 
   return (
     <div className="palette-backdrop" onClick={onClose}>
-      <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="settings-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Configurações do GrandoJ-IDEA"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="panel-header git-header">
           <span>CONFIGURAÇÕES DO GRANDOJ-IDEA (Ctrl+,)</span>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar configurações">

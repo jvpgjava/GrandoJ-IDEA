@@ -1,6 +1,8 @@
 import {
   Braces,
   Command,
+  Database,
+  FolderOpen,
   FolderTree,
   GitBranch,
   Globe,
@@ -26,6 +28,7 @@ import {
 } from "./bridge/ideClient";
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
+import { DbPanel } from "./components/DbPanel";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { HttpClientPanel } from "./components/HttpClientPanel";
@@ -40,12 +43,14 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "ai";
+type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "db" | "ai";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [settings, setSettings] = useState<IdeSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
+  const [workspacePathInput, setWorkspacePathInput] = useState("");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -291,6 +296,25 @@ export function App() {
     setSearchResults(matches);
   };
 
+  const switchWorkspace = useCallback(async (targetPath: string) => {
+    try {
+      const ws = await ideClient.openWorkspaceDir(targetPath);
+      const [tree, git] = await Promise.all([
+        ideClient.listTree(),
+        ideClient.gitStatus().catch(() => null),
+      ]);
+      setWorkspace(ws);
+      setEntries(tree);
+      setTabs([]);
+      setActivePath(null);
+      setBranch(git?.is_repo && git.branch ? git.branch : "sem git");
+      setWorkspaceModalOpen(false);
+      setStatusMessage(`Workspace aberto: ${ws.name}`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const themeClass = settings?.theme === "grandoj_light" ? "theme-light" : "theme-dark";
 
   return (
@@ -299,7 +323,18 @@ export function App() {
         <div className="brand-group">
           <span className="brand-badge">GJ</span>
           <strong>GrandoJ-IDEA</strong>
-          <span className="workspace-pill">{workspace?.name ?? "carregando..."}</span>
+          <button
+            type="button"
+            className="workspace-pill workspace-btn"
+            onClick={() => {
+              setWorkspacePathInput(workspace?.root_path ?? "");
+              setWorkspaceModalOpen(true);
+            }}
+            title="Abrir outra pasta / workspace"
+          >
+            <FolderOpen size={13} />
+            {workspace?.name ?? "carregando..."}
+          </button>
           <span className="branch-pill">
             <GitBranch size={13} />
             {branch}
@@ -431,6 +466,14 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`rail-btn ${leftPanel === "db" ? "is-active" : ""}`}
+            onClick={() => setLeftPanel("db")}
+            title="Banco SQLite"
+          >
+            <Database size={18} />
+          </button>
+          <button
+            type="button"
             className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
             onClick={() => setTerminalOpen((prev) => !prev)}
             title="Terminal e Tarefas (Alt+F12)"
@@ -520,6 +563,8 @@ export function App() {
             />
           )}
 
+          {leftPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
+
           {leftPanel === "ai" && (
             <AiPanel
               activePath={activeTab?.path ?? null}
@@ -574,6 +619,7 @@ export function App() {
                   path={activeTab.path}
                   value={activeTab.content}
                   theme={settings?.theme ?? "grandoj_dark"}
+                  keymapProfile={settings?.keymap ?? "intellij"}
                   fontSize={settings?.font_size ?? 13}
                   tabSize={settings?.tab_size ?? 4}
                   showLineNumbers={settings?.show_line_numbers ?? true}
@@ -630,7 +676,13 @@ export function App() {
 
       {paletteOpen ? (
         <div className="palette-backdrop" onClick={() => setPaletteOpen(false)}>
-          <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="palette-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Busca Universal e Ações"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="panel-header">BUSCA UNIVERSAL &amp; AÇÕES (Ctrl+K)</div>
             <div className="search-box">
               <input
@@ -711,6 +763,49 @@ export function App() {
           }}
           onClose={() => setSettingsOpen(false)}
         />
+      ) : null}
+
+      {workspaceModalOpen ? (
+        <div className="palette-backdrop" onClick={() => setWorkspaceModalOpen(false)}>
+          <div
+            className="settings-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Abrir Pasta ou Workspace"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header git-header">
+              <span>ABRIR PASTA / WORKSPACE</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setWorkspaceModalOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="settings-body">
+              <input
+                type="text"
+                autoFocus
+                className="workspace-path-input"
+                value={workspacePathInput}
+                onChange={(e) => setWorkspacePathInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void switchWorkspace(workspacePathInput);
+                }}
+                placeholder="/caminho/absoluto/do/projeto"
+              />
+              <button
+                type="button"
+                className="commit-btn"
+                onClick={() => void switchWorkspace(workspacePathInput)}
+              >
+                Abrir Pasta
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

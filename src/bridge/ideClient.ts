@@ -167,6 +167,25 @@ export interface AiReplyResult {
   total_tokens?: number | null;
 }
 
+export interface DbColumnInfo {
+  name: string;
+  col_type: string;
+  primary_key: boolean;
+}
+
+export interface DbTableInfo {
+  name: string;
+  table_type: string;
+  columns: DbColumnInfo[];
+}
+
+export interface DbQueryResult {
+  columns: string[];
+  rows: string[][];
+  rows_affected: number;
+  duration_ms: number;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -280,6 +299,19 @@ export const ideClient = {
     return {
       name: "GrandoJ-IDEA",
       root_path: "/workspace/GrandoJ-IDEA",
+      trust_approved: mockWorkspaceTrust,
+    };
+  },
+
+  async openWorkspaceDir(path: string): Promise<WorkspaceInfo> {
+    if (isTauriRuntime()) {
+      return invoke<WorkspaceInfo>("open_workspace_dir", { path });
+    }
+    const clean = path.trim() || "/workspace/GrandoJ-IDEA";
+    const name = clean.split("/").filter(Boolean).pop() ?? "workspace";
+    return {
+      name,
+      root_path: clean,
       trust_approved: mockWorkspaceTrust,
     };
   },
@@ -685,6 +717,34 @@ export const ideClient = {
       content: `[Preview CreatingJ AI] Recebido: ${prompt.slice(0, 120)}`,
       generation_id: "preview-gen",
       total_tokens: 24,
+    };
+  },
+
+  async dbListTables(dbPath: string): Promise<DbTableInfo[]> {
+    if (isTauriRuntime()) {
+      return invoke<DbTableInfo[]>("db_list_tables", { dbPath });
+    }
+    return [
+      {
+        name: "projects",
+        table_type: "table",
+        columns: [
+          { name: "id", col_type: "INTEGER", primary_key: true },
+          { name: "name", col_type: "TEXT", primary_key: false },
+        ],
+      },
+    ];
+  },
+
+  async dbExecuteQuery(dbPath: string, sql: string, limit = 200): Promise<DbQueryResult> {
+    if (isTauriRuntime()) {
+      return invoke<DbQueryResult>("db_execute_query", { dbPath, sql, limit });
+    }
+    return {
+      columns: ["id", "name"],
+      rows: [["1", `Preview (${dbPath})`]],
+      rows_affected: 1,
+      duration_ms: 4,
     };
   },
 };
