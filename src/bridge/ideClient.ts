@@ -102,6 +102,20 @@ export interface DocumentSymbolItem {
   line: number;
 }
 
+export interface DiagnosticItem {
+  path: string;
+  line: number;
+  col: number;
+  severity: string;
+  message: string;
+  source: string;
+}
+
+export interface LspHoverResult {
+  contents: string;
+  source: string;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -488,5 +502,40 @@ export const ideClient = {
       }
     });
     return items;
+  },
+
+  async getFileDiagnostics(path: string, content: string): Promise<DiagnosticItem[]> {
+    if (isTauriRuntime()) {
+      return invoke<DiagnosticItem[]>("get_file_diagnostics", { path, content });
+    }
+    if (path.endsWith(".json")) {
+      try {
+        JSON.parse(content);
+      } catch (err) {
+        return [
+          {
+            path,
+            line: 1,
+            col: 1,
+            severity: "error",
+            message: err instanceof Error ? err.message : "JSON inválido",
+            source: "grandoj-quick",
+          },
+        ];
+      }
+    }
+    return [];
+  },
+
+  async queryLspHover(
+    path: string,
+    content: string,
+    line: number,
+    col: number,
+  ): Promise<LspHoverResult | null> {
+    if (isTauriRuntime()) {
+      return invoke<LspHoverResult | null>("query_lsp_hover", { path, content, line, col });
+    }
+    return null;
   },
 };

@@ -6,6 +6,7 @@ import {
   Moon,
   Save,
   Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -26,6 +27,7 @@ import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { LspPanel } from "./components/LspPanel";
+import { SettingsModal } from "./components/SettingsModal";
 import { TerminalDock } from "./components/TerminalPanel";
 import { detectLanguageLabel } from "./utils/languages";
 
@@ -40,6 +42,7 @@ type LeftPanel = "project" | "search" | "git" | "lsp" | "ai";
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [settings, setSettings] = useState<IdeSettings | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -239,10 +242,23 @@ export function App() {
   }, [paletteOpen, paletteQuery]);
 
   useEffect(() => {
+    if (!settings?.auto_save || !activeTab || activeTab.content === activeTab.savedContent) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void saveActiveFile();
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [settings?.auto_save, activeTab, saveActiveFile]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setLeftPanel("search");
+      } else if ((event.ctrlKey || event.metaKey) && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen((prev) => !prev);
       } else if (
         ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a") ||
         ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")
@@ -255,6 +271,7 @@ export function App() {
         setTerminalOpen((prev) => !prev);
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
+        setSettingsOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -343,6 +360,14 @@ export function App() {
             title="Alternar tema"
           >
             {settings?.theme === "grandoj_light" ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+          <button
+            type="button"
+            className="toolbar-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="Configurações (Ctrl+,)"
+          >
+            <Settings size={14} />
           </button>
         </div>
       </header>
@@ -469,6 +494,7 @@ export function App() {
             <LspPanel
               activePath={activeTab?.path ?? null}
               activeContent={activeTab?.content ?? ""}
+              cursor={cursor}
               onJumpToLine={(line) =>
                 setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
               }
@@ -655,6 +681,16 @@ export function App() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {settingsOpen && settings ? (
+        <SettingsModal
+          settings={settings}
+          onUpdate={(next) => {
+            void ideClient.updateSettings(next).then(setSettings);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
       ) : null}
     </div>
   );
