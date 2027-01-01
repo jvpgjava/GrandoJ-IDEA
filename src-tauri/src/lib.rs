@@ -3,6 +3,7 @@ use grandoj_core::{
     save_json_atomic,
 };
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
+use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
 use grandoj_lsp::{DiagnosticItem, DocumentSymbolItem, LspHoverResult, LspServerStatus};
 use grandoj_terminal::{CommandOutput, DiscoveredTask};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
@@ -320,6 +321,18 @@ async fn query_lsp_hover(
     ))
 }
 
+#[tauri::command]
+fn parse_http_file(source: String) -> Vec<HttpRequestSpec> {
+    grandoj_http::parse_http_requests(&source)
+}
+
+#[tauri::command]
+async fn execute_http_request(spec: HttpRequestSpec) -> Result<HttpResponsePayload, String> {
+    grandoj_http::execute_request(&spec, 20)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -354,6 +367,8 @@ pub fn run() {
             get_document_outline,
             get_file_diagnostics,
             query_lsp_hover,
+            parse_http_file,
+            execute_http_request,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");

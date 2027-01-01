@@ -3,6 +3,7 @@ import {
   Command,
   FolderTree,
   GitBranch,
+  Globe,
   Moon,
   Save,
   Search,
@@ -26,6 +27,7 @@ import {
 import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
+import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { TerminalDock } from "./components/TerminalPanel";
@@ -37,7 +39,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "lsp" | "ai";
+type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "ai";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -420,6 +422,14 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`rail-btn ${leftPanel === "http" ? "is-active" : ""}`}
+            onClick={() => setLeftPanel("http")}
+            title="Cliente HTTP"
+          >
+            <Globe size={18} />
+          </button>
+          <button
+            type="button"
             className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
             onClick={() => setTerminalOpen((prev) => !prev)}
             title="Terminal e Tarefas (Alt+F12)"
@@ -498,6 +508,14 @@ export function App() {
               onJumpToLine={(line) =>
                 setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
               }
+            />
+          )}
+
+          {leftPanel === "http" && (
+            <HttpClientPanel
+              activePath={activeTab?.path ?? null}
+              activeContent={activeTab?.content ?? ""}
+              onStatusMessage={setStatusMessage}
             />
           )}
 
