@@ -6,6 +6,5 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-grandoj-core = { path = "../grandoj-core" }
 serde.workspace = true
 serde_json.workspace = true
