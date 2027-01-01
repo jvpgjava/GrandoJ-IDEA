@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 grandoj-core = { path = "../crates/grandoj-core" }
 grandoj-vfs = { path = "../crates/grandoj-vfs" }
+grandoj-git = { path = "../crates/grandoj-git" }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

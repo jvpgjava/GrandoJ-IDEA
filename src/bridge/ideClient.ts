@@ -39,6 +39,35 @@ export interface SearchMatch {
   preview: string;
 }
 
+export interface GitChange {
+  path: string;
+  status_code: string;
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+}
+
+export interface GitBranch {
+  name: string;
+  is_current: boolean;
+}
+
+export interface GitCommitEntry {
+  hash: string;
+  short_hash: string;
+  author: string;
+  date: string;
+  subject: string;
+}
+
+export interface GitStatusSummary {
+  is_repo: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  changes: GitChange[];
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -57,7 +86,7 @@ const mockFiles = new Map<string, string>([
   ],
   [
     "Cargo.toml",
-    `[workspace]\nresolver = "2"\nmembers = ["crates/grandoj-core", "crates/grandoj-vfs", "src-tauri"]\n`,
+    `[workspace]\nresolver = "2"\nmembers = ["crates/grandoj-core", "crates/grandoj-vfs", "crates/grandoj-git", "src-tauri"]\n`,
   ],
 ]);
 
@@ -71,6 +100,33 @@ let mockSettings: IdeSettings = {
   word_wrap: false,
   auto_save: false,
 };
+
+let mockGitStatus: GitStatusSummary = {
+  is_repo: true,
+  branch: "main",
+  ahead: 0,
+  behind: 0,
+  changes: [
+    {
+      path: "README.md",
+      status_code: " M",
+      staged: false,
+      unstaged: true,
+      untracked: false,
+    },
+  ],
+};
+
+let mockBranches: GitBranch[] = [{ name: "main", is_current: true }];
+let mockCommits: GitCommitEntry[] = [
+  {
+    hash: "0000000000000000000000000000000000000001",
+    short_hash: "0000001",
+    author: "João Vitor Prestes Grando",
+    date: "2027-01-01",
+    subject: "chore: bootstrap GrandoJ-IDEA workspace",
+  },
+];
 
 function buildMockTree(): FileEntry[] {
   const dirs = new Set<string>();
@@ -149,6 +205,15 @@ export const ideClient = {
       return invoke<void>("write_workspace_file", { path, content });
     }
     mockFiles.set(path, content);
+    if (!mockGitStatus.changes.some((c) => c.path === path)) {
+      mockGitStatus = {
+        ...mockGitStatus,
+        changes: [
+          ...mockGitStatus.changes,
+          { path, status_code: " M", staged: false, unstaged: true, untracked: false },
+        ],
+      };
+    }
   },
 
   async search(query: string, limit = 80): Promise<SearchMatch[]> {
@@ -168,5 +233,90 @@ export const ideClient = {
       }
     }
     return results;
+  },
+
+  async gitStatus(): Promise<GitStatusSummary> {
+    if (isTauriRuntime()) {
+      return invoke<GitStatusSummary>("git_status");
+    }
+    return { ...mockGitStatus, changes: [...mockGitStatus.changes] };
+  },
+
+  async gitDiff(path: string, staged: boolean): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_diff", { path, staged });
+    }
+    return `--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,2 @@\n+// Alteração simulada em preview (${staged ? "staged" : "working tree"})`;
+  },
+
+  async gitStage(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("git_stage", { path });
+    }
+    mockGitStatus = {
+      ...mockGitStatus,
+      changes: mockGitStatus.changes.map((c) =>
+        c.path === path ? { ...c, staged: true, unstaged: false, status_code: "M " } : c,
+      ),
+    };
+  },
+
+  async gitUnstage(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("git_unstage", { path });
+    }
+    mockGitStatus = {
+      ...mockGitStatus,
+      changes: mockGitStatus.changes.map((c) =>
+        c.path === path ? { ...c, staged: false, unstaged: true, status_code: " M" } : c,
+      ),
+    };
+  },
+
+  async gitCommit(message: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_commit", { message });
+    }
+    const stagedCount = mockGitStatus.changes.filter((c) => c.staged).length;
+    mockGitStatus = {
+      ...mockGitStatus,
+      changes: mockGitStatus.changes.filter((c) => !c.staged),
+    };
+    mockCommits = [
+      {
+        hash: `${Date.now()}`,
+        short_hash: "preview",
+        author: "João Vitor Prestes Grando",
+        date: "2027-01-01",
+        subject: message,
+      },
+      ...mockCommits,
+    ];
+    return `${stagedCount} arquivo(s) commitado(s)`;
+  },
+
+  async gitBranches(): Promise<GitBranch[]> {
+    if (isTauriRuntime()) {
+      return invoke<GitBranch[]>("git_branches");
+    }
+    return [...mockBranches];
+  },
+
+  async gitCheckout(branch: string, create = false): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("git_checkout", { branch, create });
+    }
+    if (create && !mockBranches.some((b) => b.name === branch)) {
+      mockBranches = [...mockBranches, { name: branch, is_current: false }];
+    }
+    mockBranches = mockBranches.map((b) => ({ ...b, is_current: b.name === branch }));
+    mockGitStatus = { ...mockGitStatus, branch };
+  },
+
+  async gitLog(limit = 15): Promise<GitCommitEntry[]> {
+    if (isTauriRuntime()) {
+      return invoke<GitCommitEntry[]>("git_log", { limit });
+    }
+    return mockCommits.slice(0, limit);
   },
 };

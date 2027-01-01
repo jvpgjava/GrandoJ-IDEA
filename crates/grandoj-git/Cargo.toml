@@ -1,0 +1,11 @@
+[package]
+name = "grandoj-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+grandoj-core = { path = "../grandoj-core" }
+grandoj-vfs = { path = "../grandoj-vfs" }
+serde.workspace = true

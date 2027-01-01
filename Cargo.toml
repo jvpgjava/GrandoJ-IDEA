@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/grandoj-core",
     "crates/grandoj-vfs",
+    "crates/grandoj-git",
     "src-tauri",
 ]
 

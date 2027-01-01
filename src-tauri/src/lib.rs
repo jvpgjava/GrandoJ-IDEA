@@ -1,4 +1,5 @@
 use grandoj_core::{IdeSettings, WorkspaceInfo};
+use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -80,6 +81,62 @@ fn search_workspace(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn git_status(state: State<'_, AppState>) -> Result<GitStatusSummary, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::get_status(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_diff(
+    path: String,
+    staged: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::get_diff(&root, &path, staged).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_stage(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::stage_file(&root, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_unstage(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::unstage_file(&root, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_commit(message: String, state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::commit(&root, &message).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_branches(state: State<'_, AppState>) -> Result<Vec<GitBranch>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::list_branches(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_checkout(
+    branch: String,
+    create: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::checkout_branch(&root, &branch, create).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_log(limit: Option<usize>, state: State<'_, AppState>) -> Result<Vec<GitCommitEntry>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::recent_commits(&root, limit.unwrap_or(15)).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -92,6 +149,14 @@ pub fn run() {
             read_workspace_file,
             write_workspace_file,
             search_workspace,
+            git_status,
+            git_diff,
+            git_stage,
+            git_unstage,
+            git_commit,
+            git_branches,
+            git_checkout,
+            git_log,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");

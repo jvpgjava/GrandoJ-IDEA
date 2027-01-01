@@ -20,6 +20,7 @@ import {
 } from "./bridge/ideClient";
 import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
+import { GitPanel } from "./components/GitPanel";
 import { detectLanguageLabel } from "./utils/languages";
 
 interface OpenTab {
@@ -37,6 +38,7 @@ export function App() {
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>("project");
+  const [branch, setBranch] = useState<string>("main");
   const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
@@ -101,15 +103,19 @@ export function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [ws, cfg, tree] = await Promise.all([
+      const [ws, cfg, tree, git] = await Promise.all([
         ideClient.getWorkspaceInfo(),
         ideClient.getSettings(),
         ideClient.listTree(),
+        ideClient.gitStatus().catch(() => null),
       ]);
       if (!active) return;
       setWorkspace(ws);
       setSettings(cfg);
       setEntries(tree);
+      if (git?.is_repo && git.branch) {
+        setBranch(git.branch);
+      }
 
       const firstFile = tree.find((e) => !e.is_dir && e.path === "README.md") ?? tree.find((e) => !e.is_dir);
       if (firstFile) {
@@ -165,7 +171,7 @@ export function App() {
           <span className="workspace-pill">{workspace?.name ?? "carregando..."}</span>
           <span className="branch-pill">
             <GitBranch size={13} />
-            main
+            {branch}
           </span>
         </div>
 
@@ -231,7 +237,7 @@ export function App() {
             type="button"
             className={`rail-btn ${leftPanel === "git" ? "is-active" : ""}`}
             onClick={() => setLeftPanel("git")}
-            title="Git (Etapa 5)"
+            title="Git Integrado"
           >
             <GitBranch size={18} />
           </button>
@@ -296,10 +302,11 @@ export function App() {
           )}
 
           {leftPanel === "git" && (
-            <div className="panel-placeholder">
-              <strong>Git Integrado</strong>
-              <p>Previsto para a Etapa 5 (`grandoj-git`): status, diff por hunk, stage e commit.</p>
-            </div>
+            <GitPanel
+              onOpenFile={openFile}
+              onBranchChange={setBranch}
+              onStatusMessage={setStatusMessage}
+            />
           )}
 
           {leftPanel === "terminal" && (
