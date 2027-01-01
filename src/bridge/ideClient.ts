@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 export type KeymapProfile = "intellij" | "vim" | "hybrid";
 export type IdeTheme = "grandoj_dark" | "grandoj_light";
@@ -314,6 +315,18 @@ export const ideClient = {
       root_path: clean,
       trust_approved: mockWorkspaceTrust,
     };
+  },
+
+  async pickWorkspaceFolder(): Promise<string | null> {
+    if (isTauriRuntime()) {
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "Selecionar pasta do projeto — GrandoJ-IDEA",
+      });
+      return typeof selected === "string" ? selected : null;
+    }
+    return null;
   },
 
   async getSettings(): Promise<IdeSettings> {

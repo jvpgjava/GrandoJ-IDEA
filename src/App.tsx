@@ -796,13 +796,28 @@ export function App() {
                 }}
                 placeholder="/caminho/absoluto/do/projeto"
               />
-              <button
-                type="button"
-                className="commit-btn"
-                onClick={() => void switchWorkspace(workspacePathInput)}
-              >
-                Abrir Pasta
-              </button>
+              <div className="ai-config-actions">
+                <button
+                  type="button"
+                  className="commit-btn"
+                  onClick={() => void switchWorkspace(workspacePathInput)}
+                >
+                  Abrir Pasta
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={async () => {
+                    const picked = await ideClient.pickWorkspaceFolder();
+                    if (picked) {
+                      setWorkspacePathInput(picked);
+                      await switchWorkspace(picked);
+                    }
+                  }}
+                >
+                  Procurar no Sistema...
+                </button>
+              </div>
             </div>
           </div>
         </div>
