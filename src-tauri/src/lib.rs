@@ -6,7 +6,10 @@ use grandoj_core::{
 use grandoj_db::{DbQueryResult, DbTableInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
-use grandoj_lsp::{DiagnosticItem, DocumentSymbolItem, LspHoverResult, LspServerStatus};
+use grandoj_lsp::{
+    DiagnosticItem, DocumentSymbolItem, LspCompletionItem, LspHoverResult, LspLocation,
+    LspServerStatus, LspSessionManager,
+};
 use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
@@ -19,6 +22,7 @@ pub struct AppState {
     pub trust_store: Mutex<WorkspaceTrustStore>,
     pub ai_config: Mutex<CreatingJConfig>,
     pub pty_manager: PtyManager,
+    pub lsp_manager: LspSessionManager,
     pub config_dir: PathBuf,
 }
 
@@ -46,6 +50,7 @@ impl Default for AppState {
             trust_store: Mutex::new(trust_store),
             ai_config: Mutex::new(ai_config),
             pty_manager: PtyManager::default(),
+            lsp_manager: LspSessionManager::default(),
             config_dir,
         }
     }
@@ -381,8 +386,58 @@ fn get_document_outline(path: String, content: String) -> Vec<DocumentSymbolItem
 }
 
 #[tauri::command]
-fn get_file_diagnostics(path: String, content: String) -> Vec<DiagnosticItem> {
-    grandoj_lsp::check_quick_diagnostics(&path, &content)
+fn get_file_diagnostics(
+    path: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Vec<DiagnosticItem> {
+    let Ok(root) = state.workspace_root.lock() else {
+        return grandoj_lsp::check_quick_diagnostics(&path, &content);
+    };
+    state.lsp_manager.merged_diagnostics(&root, &path, &content)
+}
+
+#[tauri::command]
+fn lsp_sync_document(
+    path: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    if ensure_trusted(&state, &root).is_err() {
+        return Ok(());
+    }
+    state.lsp_manager.sync_document(&root, &path, &content)
+}
+
+#[tauri::command]
+fn lsp_complete(
+    path: String,
+    content: String,
+    line: u32,
+    col: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<LspCompletionItem>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    if ensure_trusted(&state, &root).is_err() {
+        return Ok(Vec::new());
+    }
+    Ok(state.lsp_manager.complete(&root, &path, &content, line, col))
+}
+
+#[tauri::command]
+fn lsp_goto_definition(
+    path: String,
+    content: String,
+    line: u32,
+    col: u32,
+    state: State<'_, AppState>,
+) -> Result<Option<LspLocation>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    if ensure_trusted(&state, &root).is_err() {
+        return Ok(None);
+    }
+    Ok(state.lsp_manager.goto_definition(&root, &path, &content, line, col))
 }
 
 #[tauri::command]
@@ -575,6 +630,9 @@ pub fn run() {
             list_lsp_servers,
             get_document_outline,
             get_file_diagnostics,
+            lsp_sync_document,
+            lsp_complete,
+            lsp_goto_definition,
             query_lsp_hover,
             parse_http_file,
             execute_http_request,

@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
+import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { indentUnit } from "@codemirror/language";
+import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
-import type { IdeTheme, KeymapProfile } from "../bridge/ideClient";
+import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
 import { getLanguageExtension } from "../utils/languages";
 
 interface CodeEditorProps {
@@ -22,6 +24,7 @@ interface CodeEditorProps {
   onChange: (nextValue: string) => void;
   onSave: () => void;
   onCursorChange: (line: number, col: number) => void;
+  onGotoDefinition?: (path: string, line: number) => void;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -40,17 +43,74 @@ export function CodeEditor({
   onChange,
   onSave,
   onCursorChange,
+  onGotoDefinition,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const callbacksRef = useRef({ onChange, onSave, onCursorChange });
-  callbacksRef.current = { onChange, onSave, onCursorChange };
+  const callbacksRef = useRef({ onChange, onSave, onCursorChange, onGotoDefinition });
+  callbacksRef.current = { onChange, onSave, onCursorChange, onGotoDefinition };
 
   const skipHeavyHighlight = liteMode || value.length > MAX_HIGHLIGHT_CHARS;
 
   useEffect(() => {
     const parent = containerRef.current;
     if (!parent) return;
+
+    if (!skipHeavyHighlight) {
+      void ideClient.lspSyncDocument(path, value);
+    }
+
+    const lspCompletionSource = async (ctx: CompletionContext) => {
+      if (skipHeavyHighlight) return null;
+      const word = ctx.matchBefore(/[\w.$:]+/);
+      if (!word && !ctx.explicit) return null;
+      const doc = ctx.state.doc;
+      const lineInfo = doc.lineAt(ctx.pos);
+      const items = await ideClient.lspComplete(
+        path,
+        doc.toString(),
+        lineInfo.number,
+        ctx.pos - lineInfo.from + 1,
+      );
+      if (items.length === 0) return null;
+      return {
+        from: word ? word.from : ctx.pos,
+        options: items.map((item) => ({
+          label: item.label,
+          detail: item.detail ?? undefined,
+          type: item.kind ?? undefined,
+          apply: item.insert_text ?? item.label,
+        })),
+      };
+    };
+
+    const lspLinter = linter(
+      async (view) => {
+        if (skipHeavyHighlight) return [];
+        const text = view.state.doc.toString();
+        const items = await ideClient.getFileDiagnostics(path, text);
+        const results: Diagnostic[] = [];
+        for (const item of items) {
+          const lineIdx = Math.max(1, Math.min(item.line, view.state.doc.lines));
+          const lineObj = view.state.doc.line(lineIdx);
+          const from = Math.min(lineObj.to, lineObj.from + Math.max(0, item.col - 1));
+          const to = Math.min(lineObj.to, Math.max(from + 1, lineObj.to));
+          results.push({
+            from,
+            to,
+            severity:
+              item.severity === "error"
+                ? "error"
+                : item.severity === "warning"
+                  ? "warning"
+                  : "info",
+            message: `[${item.source}] ${item.message}`,
+          });
+        }
+        return results;
+      },
+      { delay: 450 },
+    );
 
     const extensions = [
       ...(keymapProfile === "vim" ? [vim()] : []),
@@ -66,9 +126,30 @@ export function CodeEditor({
             return true;
           },
         },
+        {
+          key: "F12",
+          run: (view) => {
+            if (skipHeavyHighlight || !callbacksRef.current.onGotoDefinition) return false;
+            const head = view.state.selection.main.head;
+            const lineInfo = view.state.doc.lineAt(head);
+            void ideClient
+              .lspGotoDefinition(
+                path,
+                view.state.doc.toString(),
+                lineInfo.number,
+                head - lineInfo.from + 1,
+              )
+              .then((loc) => {
+                if (loc && callbacksRef.current.onGotoDefinition) {
+                  callbacksRef.current.onGotoDefinition(loc.path, loc.line);
+                }
+              });
+            return true;
+          },
+        },
       ]),
       indentUnit.of(" ".repeat(tabSize)),
-      ...(skipHeavyHighlight ? [] : getLanguageExtension(path)),
+      ...(skipHeavyHighlight ? [] : [...getLanguageExtension(path), autocompletion({ override: [lspCompletionSource] }), lintGutter(), lspLinter]),
       EditorView.theme({
         "&": {
           height: "100%",
@@ -93,7 +174,11 @@ export function CodeEditor({
       }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
-          callbacksRef.current.onChange(update.state.doc.toString());
+          const next = update.state.doc.toString();
+          callbacksRef.current.onChange(next);
+          if (!skipHeavyHighlight) {
+            void ideClient.lspSyncDocument(path, next);
+          }
         }
         if (update.selectionSet || update.docChanged) {
           const head = update.state.selection.main.head;

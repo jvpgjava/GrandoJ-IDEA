@@ -663,6 +663,7 @@ export function App() {
                     }}
                     onSave={saveActiveFile}
                     onCursorChange={(line, col) => setCursor({ line, col })}
+                    onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
                   />
                 </div>
                 {splitTab ? (
