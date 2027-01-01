@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::env;
 use std::io::{Read, Write};
-use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -38,6 +40,21 @@ pub struct DiagnosticItem {
 pub struct LspHoverResult {
     pub contents: String,
     pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LspCompletionItem {
+    pub label: String,
+    pub detail: Option<String>,
+    pub kind: Option<String>,
+    pub insert_text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LspLocation {
+    pub path: String,
+    pub line: usize,
+    pub col: usize,
 }
 
 struct ServerSpec {
@@ -209,7 +226,10 @@ pub fn build_initialize_request(id: i64, root_uri: &str) -> Value {
             "capabilities": {
                 "textDocument": {
                     "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
-                    "hover": { "contentFormat": ["markdown", "plaintext"] }
+                    "hover": { "contentFormat": ["markdown", "plaintext"] },
+                    "completion": { "completionItem": { "snippetSupport": false } },
+                    "definition": { "linkSupport": false },
+                    "publishDiagnostics": { "relatedInformation": true }
                 }
             }
         }
@@ -231,6 +251,20 @@ pub fn build_did_open_notification(uri: &str, language_id: &str, text: &str) -> 
     })
 }
 
+pub fn build_did_change_notification(uri: &str, version: i64, text: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": {
+            "textDocument": {
+                "uri": uri,
+                "version": version
+            },
+            "contentChanges": [{ "text": text }]
+        }
+    })
+}
+
 pub fn build_hover_request(id: i64, uri: &str, line_zero_based: u32, character: u32) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -240,6 +274,424 @@ pub fn build_hover_request(id: i64, uri: &str, line_zero_based: u32, character: 
             "textDocument": { "uri": uri },
             "position": { "line": line_zero_based, "character": character }
         }
+    })
+}
+
+fn path_to_uri(path: &Path) -> String {
+    let s = path.to_string_lossy().replace('\\', "/");
+    if s.starts_with('/') {
+        format!("file://{s}")
+    } else {
+        format!("file:///{s}")
+    }
+}
+
+fn uri_to_relative_path(root: &Path, uri: &str) -> String {
+    let stripped = uri.strip_prefix("file://").unwrap_or(uri);
+    let root_str = root.to_string_lossy().replace('\\', "/");
+    stripped
+        .strip_prefix(&root_str)
+        .unwrap_or(stripped)
+        .trim_start_matches('/')
+        .to_string()
+}
+
+struct LiveLspClient {
+    child: Mutex<Child>,
+    stdin: Mutex<ChildStdin>,
+    next_id: AtomicI64,
+    pending: Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>>,
+    diagnostics: Arc<Mutex<HashMap<String, Vec<DiagnosticItem>>>>,
+    opened_versions: Mutex<HashMap<String, i64>>,
+    root: PathBuf,
+}
+
+impl LiveLspClient {
+    fn start(program: &str, args: &[&str], root: &Path) -> Result<Arc<Self>, String> {
+        let mut child = Command::new(program)
+            .args(args)
+            .current_dir(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("falha ao iniciar {program}: {e}"))?;
+
+        let stdin = child.stdin.take().ok_or("sem stdin no LSP")?;
+        let mut stdout = child.stdout.take().ok_or("sem stdout no LSP")?;
+
+        let pending: Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let diagnostics: Arc<Mutex<HashMap<String, Vec<DiagnosticItem>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+
+        let pending_clone = Arc::clone(&pending);
+        let diag_clone = Arc::clone(&diagnostics);
+        let root_clone = root.to_path_buf();
+
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                match stdout.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        buffer.extend_from_slice(&chunk[..n]);
+                        for msg in decode_lsp_messages(&mut buffer) {
+                            if let Some(id) = msg.get("id").and_then(|v| v.as_i64())
+                                && let Ok(mut guard) = pending_clone.lock()
+                                && let Some(tx) = guard.remove(&id)
+                            {
+                                let _ = tx.send(msg);
+                                continue;
+                            }
+
+                            if msg.get("method").and_then(|m| m.as_str())
+                                == Some("textDocument/publishDiagnostics")
+                                && let Some(params) = msg.get("params")
+                                && let Some(uri) = params.get("uri").and_then(|u| u.as_str())
+                            {
+                                let rel = uri_to_relative_path(&root_clone, uri);
+                                let parsed = parse_publish_diagnostics(&rel, params);
+                                if let Ok(mut dguard) = diag_clone.lock() {
+                                    dguard.insert(rel, parsed);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let client = Arc::new(Self {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            next_id: AtomicI64::new(1),
+            pending,
+            diagnostics,
+            opened_versions: Mutex::new(HashMap::new()),
+            root: root.to_path_buf(),
+        });
+
+        let root_uri = path_to_uri(root);
+        let init_req = build_initialize_request(client.next_id.fetch_add(1, Ordering::SeqCst), &root_uri);
+        let _ = client.request_raw(init_req, Duration::from_secs(4));
+        let _ = client.send_raw(&json!({
+            "jsonrpc": "2.0",
+            "method": "initialized",
+            "params": {}
+        }));
+
+        Ok(client)
+    }
+
+    fn send_raw(&self, payload: &Value) -> Result<(), String> {
+        let bytes = encode_lsp_message(payload);
+        let mut guard = self.stdin.lock().map_err(|e| e.to_string())?;
+        guard.write_all(&bytes).map_err(|e| e.to_string())?;
+        guard.flush().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn request_raw(&self, mut payload: Value, timeout: Duration) -> Result<Value, String> {
+        let id = payload
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or_else(|| self.next_id.fetch_add(1, Ordering::SeqCst));
+        payload["id"] = json!(id);
+
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut guard = self.pending.lock().map_err(|e| e.to_string())?;
+            guard.insert(id, tx);
+        }
+        self.send_raw(&payload)?;
+
+        match rx.recv_timeout(timeout) {
+            Ok(val) => Ok(val),
+            Err(_) => {
+                if let Ok(mut guard) = self.pending.lock() {
+                    guard.remove(&id);
+                }
+                Err("timeout aguardando resposta LSP".into())
+            }
+        }
+    }
+
+    fn sync_document(&self, relative_path: &str, language_id: &str, content: &str) -> Result<(), String> {
+        let uri = path_to_uri(&self.root.join(relative_path));
+        let mut versions = self.opened_versions.lock().map_err(|e| e.to_string())?;
+        if let Some(ver) = versions.get_mut(relative_path) {
+            *ver += 1;
+            let notif = build_did_change_notification(&uri, *ver, content);
+            self.send_raw(&notif)
+        } else {
+            versions.insert(relative_path.to_string(), 1);
+            let notif = build_did_open_notification(&uri, language_id, content);
+            self.send_raw(&notif)
+        }
+    }
+
+    fn complete(
+        &self,
+        relative_path: &str,
+        line_zero: u32,
+        col_zero: u32,
+    ) -> Vec<LspCompletionItem> {
+        let uri = path_to_uri(&self.root.join(relative_path));
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": line_zero, "character": col_zero }
+            }
+        });
+        let Ok(resp) = self.request_raw(req, Duration::from_secs(2)) else {
+            return Vec::new();
+        };
+        parse_completion_response(&resp)
+    }
+
+    fn goto_definition(
+        &self,
+        relative_path: &str,
+        line_zero: u32,
+        col_zero: u32,
+    ) -> Option<LspLocation> {
+        let uri = path_to_uri(&self.root.join(relative_path));
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/definition",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": line_zero, "character": col_zero }
+            }
+        });
+        let resp = self.request_raw(req, Duration::from_secs(2)).ok()?;
+        parse_definition_response(&self.root, &resp)
+    }
+
+    fn shutdown(&self) {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let _ = self.request_raw(
+            json!({ "jsonrpc": "2.0", "id": id, "method": "shutdown", "params": null }),
+            Duration::from_millis(400),
+        );
+        let _ = self.send_raw(&json!({ "jsonrpc": "2.0", "method": "exit", "params": null }));
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Gerencia sessões LSP persistentes por workspace e linguagem.
+#[derive(Default)]
+pub struct LspSessionManager {
+    sessions: Mutex<HashMap<(PathBuf, String), Arc<LiveLspClient>>>,
+}
+
+impl LspSessionManager {
+    fn get_or_start_with_spec(
+        &self,
+        root: &Path,
+        program: &str,
+        args: &[&str],
+    ) -> Result<Arc<LiveLspClient>, String> {
+        let key = (root.to_path_buf(), program.to_string());
+        let mut guard = self.sessions.lock().map_err(|e| e.to_string())?;
+        if let Some(existing) = guard.get(&key) {
+            return Ok(Arc::clone(existing));
+        }
+        let client = LiveLspClient::start(program, args, root)?;
+        guard.insert(key, Arc::clone(&client));
+        Ok(client)
+    }
+
+    pub fn sync_document(&self, root: &Path, relative_path: &str, content: &str) -> Result<(), String> {
+        let Some((cmd, args, lang_id)) = find_server_for_path(relative_path) else {
+            return Ok(());
+        };
+        if !binary_exists_in_path(cmd) {
+            return Ok(());
+        }
+        let client = self.get_or_start_with_spec(root, cmd, args)?;
+        client.sync_document(relative_path, lang_id, content)
+    }
+
+    pub fn complete(
+        &self,
+        root: &Path,
+        relative_path: &str,
+        content: &str,
+        line_one_based: u32,
+        col_one_based: u32,
+    ) -> Vec<LspCompletionItem> {
+        let Some((cmd, args, lang_id)) = find_server_for_path(relative_path) else {
+            return Vec::new();
+        };
+        if !binary_exists_in_path(cmd) {
+            return Vec::new();
+        }
+        let Ok(client) = self.get_or_start_with_spec(root, cmd, args) else {
+            return Vec::new();
+        };
+        let _ = client.sync_document(relative_path, lang_id, content);
+        client.complete(
+            relative_path,
+            line_one_based.saturating_sub(1),
+            col_one_based.saturating_sub(1),
+        )
+    }
+
+    pub fn goto_definition(
+        &self,
+        root: &Path,
+        relative_path: &str,
+        content: &str,
+        line_one_based: u32,
+        col_one_based: u32,
+    ) -> Option<LspLocation> {
+        let (cmd, args, lang_id) = find_server_for_path(relative_path)?;
+        if !binary_exists_in_path(cmd) {
+            return None;
+        }
+        let client = self.get_or_start_with_spec(root, cmd, args).ok()?;
+        let _ = client.sync_document(relative_path, lang_id, content);
+        client.goto_definition(
+            relative_path,
+            line_one_based.saturating_sub(1),
+            col_one_based.saturating_sub(1),
+        )
+    }
+
+    pub fn merged_diagnostics(&self, root: &Path, relative_path: &str, content: &str) -> Vec<DiagnosticItem> {
+        let mut all = check_quick_diagnostics(relative_path, content);
+        if let Some((cmd, _, _)) = find_server_for_path(relative_path)
+            && let Ok(guard) = self.sessions.lock()
+            && let Some(client) = guard.get(&(root.to_path_buf(), cmd.to_string()))
+            && let Ok(dguard) = client.diagnostics.lock()
+            && let Some(live) = dguard.get(relative_path)
+        {
+            all.extend(live.iter().cloned());
+        }
+        all
+    }
+
+    pub fn shutdown_all(&self) {
+        if let Ok(mut guard) = self.sessions.lock() {
+            for (_, client) in guard.drain() {
+                client.shutdown();
+            }
+        }
+    }
+}
+
+fn parse_publish_diagnostics(relative_path: &str, params: &Value) -> Vec<DiagnosticItem> {
+    params
+        .get("diagnostics")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let msg = item.get("message").and_then(|m| m.as_str())?.to_string();
+                    let start = item.get("range")?.get("start")?;
+                    let line = start.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+                    let col =
+                        start.get("character").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+                    let severity = match item.get("severity").and_then(|v| v.as_u64()) {
+                        Some(1) => "error",
+                        Some(2) => "warning",
+                        _ => "info",
+                    }
+                    .to_string();
+                    let source = item
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("lsp")
+                        .to_string();
+                    Some(DiagnosticItem {
+                        path: relative_path.to_string(),
+                        line,
+                        col,
+                        severity,
+                        message: msg,
+                        source,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_completion_response(resp: &Value) -> Vec<LspCompletionItem> {
+    let Some(result) = resp.get("result") else {
+        return Vec::new();
+    };
+    let items = if let Some(arr) = result.as_array() {
+        arr
+    } else if let Some(arr) = result.get("items").and_then(|v| v.as_array()) {
+        arr
+    } else {
+        return Vec::new();
+    };
+
+    items
+        .iter()
+        .take(50)
+        .filter_map(|item| {
+            let label = item.get("label").and_then(|l| l.as_str())?.to_string();
+            let detail = item
+                .get("detail")
+                .and_then(|d| d.as_str())
+                .map(ToString::to_string);
+            let insert_text = item
+                .get("insertText")
+                .and_then(|t| t.as_str())
+                .map(ToString::to_string);
+            let kind = match item.get("kind").and_then(|k| k.as_u64()) {
+                Some(2 | 3) => Some("function".into()),
+                Some(5 | 6) => Some("variable".into()),
+                Some(7 | 8 | 22) => Some("type".into()),
+                Some(14) => Some("keyword".into()),
+                _ => None,
+            };
+            Some(LspCompletionItem {
+                label,
+                detail,
+                kind,
+                insert_text,
+            })
+        })
+        .collect()
+}
+
+fn parse_definition_response(root: &Path, resp: &Value) -> Option<LspLocation> {
+    let result = resp.get("result")?;
+    let target = if let Some(arr) = result.as_array() {
+        arr.first()?
+    } else {
+        result
+    };
+    let uri = target
+        .get("uri")
+        .or_else(|| target.get("targetUri"))
+        .and_then(|v| v.as_str())?;
+    let range = target
+        .get("range")
+        .or_else(|| target.get("targetSelectionRange"))?;
+    let start = range.get("start")?;
+    let line = start.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+    let col = start.get("character").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+    Some(LspLocation {
+        path: uri_to_relative_path(root, uri),
+        line,
+        col,
     })
 }
 
@@ -267,7 +719,7 @@ pub fn query_stdio_hover(
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
 
-    let root_uri = format!("file://{}", root.to_string_lossy());
+    let root_uri = path_to_uri(root);
     let init = build_initialize_request(1, &root_uri);
     let initialized = json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} });
     let did_open = build_did_open_notification(file_uri, language_id, content);
@@ -361,7 +813,6 @@ pub fn check_quick_diagnostics(path: &str, content: &str) -> Vec<DiagnosticItem>
         });
     }
 
-    // Verificação simples de delimitadores desbalanceados para feedback rápido
     if matches!(ext.as_str(), "rs" | "ts" | "tsx" | "js" | "jsx" | "java" | "go") {
         let mut depth: i32 = 0;
         let mut last_open_line = 1usize;
@@ -583,6 +1034,79 @@ sys.stdout.buffer.flush()
             })
         );
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn persistent_lsp_session_handles_completion_definition_and_diagnostics() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("grandoj_lsp_live_{nanos}"));
+        fs::create_dir_all(&dir).expect("create temp dir");
+
+        let script = r#"
+import json, sys
+def send(obj):
+    raw = json.dumps(obj).encode()
+    sys.stdout.buffer.write(f"Content-Length: {len(raw)}\r\n\r\n".encode() + raw)
+    sys.stdout.buffer.flush()
+
+buf = b""
+while True:
+    chunk = sys.stdin.buffer.read1(4096)
+    if not chunk:
+        break
+    buf += chunk
+    while b"\r\n\r\n" in buf:
+        idx = buf.index(b"\r\n\r\n")
+        hdr = buf[:idx].decode()
+        length = 0
+        for line in hdr.splitlines():
+            if line.lower().startswith("content-length:"):
+                length = int(line.split(":")[1].strip())
+        if len(buf) < idx + 4 + length:
+            break
+        msg = json.loads(buf[idx+4:idx+4+length].decode())
+        buf = buf[idx+4+length:]
+        m = msg.get("method")
+        if m == "initialize":
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})
+        elif m == "textDocument/didOpen":
+            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {
+                "uri": msg["params"]["textDocument"]["uri"],
+                "diagnostics": [{"range": {"start": {"line": 0, "character": 0}}, "severity": 2, "message": "unused var", "source": "mock-lsp"}]
+            }})
+        elif m == "textDocument/completion":
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": [{"label": "println!", "kind": 3, "detail": "macro"}]})
+        elif m == "textDocument/definition":
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": {"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 4, "character": 2}}}})
+        elif m == "shutdown":
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+            sys.exit(0)
+"#;
+
+        let client = LiveLspClient::start("python3", &["-c", script], &dir).expect("start");
+        client
+            .sync_document("src/main.rs", "rust", "fn main() {}")
+            .expect("didOpen");
+
+        thread::sleep(Duration::from_millis(80));
+        let completions = client.complete("src/main.rs", 0, 5);
+        assert_eq!(completions.len(), 1);
+        assert_eq!(completions[0].label, "println!");
+
+        let def = client.goto_definition("src/main.rs", 0, 5).expect("def");
+        assert_eq!(def.path, "src/main.rs");
+        assert_eq!(def.line, 5);
+        assert_eq!(def.col, 3);
+
+        let dguard = client.diagnostics.lock().expect("diag");
+        assert_eq!(dguard.get("src/main.rs").map(|v| v.len()), Some(1));
+        drop(dguard);
+
+        client.shutdown();
         let _ = fs::remove_dir_all(&dir);
     }
 }

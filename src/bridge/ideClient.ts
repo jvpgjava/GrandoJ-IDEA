@@ -127,6 +127,19 @@ export interface LspHoverResult {
   source: string;
 }
 
+export interface LspCompletionItem {
+  label: string;
+  detail?: string | null;
+  kind?: string | null;
+  insert_text?: string | null;
+}
+
+export interface LspLocation {
+  path: string;
+  line: number;
+  col: number;
+}
+
 export interface HttpHeaderPair {
   name: string;
   value: string;
@@ -731,6 +744,36 @@ export const ideClient = {
   ): Promise<LspHoverResult | null> {
     if (isTauriRuntime()) {
       return invoke<LspHoverResult | null>("query_lsp_hover", { path, content, line, col });
+    }
+    return null;
+  },
+
+  async lspSyncDocument(path: string, content: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("lsp_sync_document", { path, content });
+    }
+  },
+
+  async lspComplete(
+    path: string,
+    content: string,
+    line: number,
+    col: number,
+  ): Promise<LspCompletionItem[]> {
+    if (isTauriRuntime()) {
+      return invoke<LspCompletionItem[]>("lsp_complete", { path, content, line, col });
+    }
+    return [];
+  },
+
+  async lspGotoDefinition(
+    path: string,
+    content: string,
+    line: number,
+    col: number,
+  ): Promise<LspLocation | null> {
+    if (isTauriRuntime()) {
+      return invoke<LspLocation | null>("lsp_goto_definition", { path, content, line, col });
     }
     return null;
   },
