@@ -1025,3 +1025,65 @@ body,
   font-size: 12.5px;
   cursor: pointer;
 }
+
+.http-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.http-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.http-url-row {
+  display: flex;
+  gap: 4px;
+}
+
+.http-url-row select,
+.http-url-row input,
+.http-form textarea {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-root);
+  color: var(--text);
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.http-url-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.http-form textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+}
+
+.http-response {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.http-body-pre {
+  margin: 0;
+  padding: 8px;
+  flex: 1;
+  overflow: auto;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  background: var(--bg-root);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

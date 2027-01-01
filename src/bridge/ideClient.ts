@@ -116,6 +116,28 @@ export interface LspHoverResult {
   source: string;
 }
 
+export interface HttpHeaderPair {
+  name: string;
+  value: string;
+}
+
+export interface HttpRequestSpec {
+  name: string;
+  method: string;
+  url: string;
+  headers: HttpHeaderPair[];
+  body: string;
+}
+
+export interface HttpResponsePayload {
+  status: number;
+  status_text: string;
+  duration_ms: number;
+  headers: HttpHeaderPair[];
+  body: string;
+  is_json: boolean;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -537,5 +559,34 @@ export const ideClient = {
       return invoke<LspHoverResult | null>("query_lsp_hover", { path, content, line, col });
     }
     return null;
+  },
+
+  async parseHttpFile(source: string): Promise<HttpRequestSpec[]> {
+    if (isTauriRuntime()) {
+      return invoke<HttpRequestSpec[]>("parse_http_file", { source });
+    }
+    return [
+      {
+        name: "Preview Request",
+        method: "GET",
+        url: source.trim() || "https://api.github.com/zen",
+        headers: [],
+        body: "",
+      },
+    ];
+  },
+
+  async executeHttpRequest(spec: HttpRequestSpec): Promise<HttpResponsePayload> {
+    if (isTauriRuntime()) {
+      return invoke<HttpResponsePayload>("execute_http_request", { spec });
+    }
+    return {
+      status: 200,
+      status_text: "OK",
+      duration_ms: 18,
+      headers: [{ name: "content-type", value: "application/json" }],
+      body: JSON.stringify({ preview: true, method: spec.method, url: spec.url }, null, 2),
+      is_json: true,
+    };
   },
 };
