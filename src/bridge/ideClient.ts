@@ -138,6 +138,35 @@ export interface HttpResponsePayload {
   is_json: boolean;
 }
 
+export interface CreatingJConfig {
+  api_base_url: string;
+  web_app_url: string;
+  access_token: string;
+  max_context_bytes: number;
+}
+
+export interface CreatingJSystemStatus {
+  service: string;
+  apiVersion: string;
+  status: string;
+  timestamp: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  modelId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiReplyResult {
+  conversation_id: string;
+  content: string;
+  generation_id?: string | null;
+  total_tokens?: number | null;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -587,6 +616,75 @@ export const ideClient = {
       headers: [{ name: "content-type", value: "application/json" }],
       body: JSON.stringify({ preview: true, method: spec.method, url: spec.url }, null, 2),
       is_json: true,
+    };
+  },
+
+  async aiGetConfig(): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_get_config");
+    }
+    return {
+      api_base_url: "http://127.0.0.1:8080",
+      web_app_url: "http://localhost:4200",
+      access_token: "",
+      max_context_bytes: 65536,
+    };
+  },
+
+  async aiSaveConfig(config: CreatingJConfig): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_save_config", { config });
+    }
+    return { ...config };
+  },
+
+  async aiSystemStatus(): Promise<CreatingJSystemStatus> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJSystemStatus>("ai_system_status");
+    }
+    return {
+      service: "creatingj-backend",
+      apiVersion: "v1",
+      status: "UP",
+      timestamp: new Date().toISOString(),
+    };
+  },
+
+  async aiListConversations(): Promise<ConversationSummary[]> {
+    if (isTauriRuntime()) {
+      return invoke<ConversationSummary[]>("ai_list_conversations");
+    }
+    return [
+      {
+        id: "preview-conv-1",
+        title: "Sessão GrandoJ-IDEA",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+  },
+
+  async aiCreateConversation(title: string): Promise<ConversationSummary> {
+    if (isTauriRuntime()) {
+      return invoke<ConversationSummary>("ai_create_conversation", { title, modelId: null });
+    }
+    return {
+      id: `preview-${Date.now()}`,
+      title,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  },
+
+  async aiSendMessage(conversationId: string, prompt: string): Promise<AiReplyResult> {
+    if (isTauriRuntime()) {
+      return invoke<AiReplyResult>("ai_send_message", { conversationId, prompt });
+    }
+    return {
+      conversation_id: conversationId,
+      content: `[Preview CreatingJ AI] Recebido: ${prompt.slice(0, 120)}`,
+      generation_id: "preview-gen",
+      total_tokens: 24,
     };
   },
 };

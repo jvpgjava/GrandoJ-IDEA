@@ -1,3 +1,4 @@
+use grandoj_ai::{AiReplyResult, ConversationSummary, CreatingJConfig, SystemStatusResponse};
 use grandoj_core::{
     CoreError, IdeSettings, WorkspaceInfo, WorkspaceTrustStore, load_json_or_default,
     save_json_atomic,
@@ -15,6 +16,7 @@ pub struct AppState {
     pub workspace_root: Mutex<PathBuf>,
     pub settings: Mutex<IdeSettings>,
     pub trust_store: Mutex<WorkspaceTrustStore>,
+    pub ai_config: Mutex<CreatingJConfig>,
     pub config_dir: PathBuf,
 }
 
@@ -34,11 +36,13 @@ impl Default for AppState {
         let config_dir = resolve_config_dir();
         let settings: IdeSettings = load_json_or_default(&config_dir.join("settings.json"));
         let trust_store: WorkspaceTrustStore = load_json_or_default(&config_dir.join("trust.json"));
+        let ai_config: CreatingJConfig = load_json_or_default(&config_dir.join("creatingj.json"));
 
         Self {
             workspace_root: Mutex::new(cwd),
             settings: Mutex::new(settings),
             trust_store: Mutex::new(trust_store),
+            ai_config: Mutex::new(ai_config),
             config_dir,
         }
     }
@@ -333,6 +337,79 @@ async fn execute_http_request(spec: HttpRequestSpec) -> Result<HttpResponsePaylo
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn ai_get_config(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
+    let cfg = state.ai_config.lock().map_err(|e| e.to_string())?;
+    Ok(cfg.clone())
+}
+
+#[tauri::command]
+fn ai_save_config(
+    config: CreatingJConfig,
+    state: State<'_, AppState>,
+) -> Result<CreatingJConfig, String> {
+    grandoj_ai::validate_base_url(&config.api_base_url).map_err(|e| e.to_string())?;
+    let mut cfg = state.ai_config.lock().map_err(|e| e.to_string())?;
+    *cfg = config.clone();
+    save_json_atomic(&state.config_dir.join("creatingj.json"), &*cfg)
+        .map_err(|e| e.to_string())?;
+    Ok(config)
+}
+
+#[tauri::command]
+async fn ai_system_status(state: State<'_, AppState>) -> Result<SystemStatusResponse, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::check_system_status(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_list_conversations(
+    state: State<'_, AppState>,
+) -> Result<Vec<ConversationSummary>, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::list_conversations(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_create_conversation(
+    title: String,
+    model_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ConversationSummary, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::create_conversation(&cfg, &title, model_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_send_message(
+    conversation_id: String,
+    prompt: String,
+    state: State<'_, AppState>,
+) -> Result<AiReplyResult, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::send_message_stream(&cfg, &conversation_id, &prompt)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -369,6 +446,12 @@ pub fn run() {
             query_lsp_hover,
             parse_http_file,
             execute_http_request,
+            ai_get_config,
+            ai_save_config,
+            ai_system_status,
+            ai_list_conversations,
+            ai_create_conversation,
+            ai_send_message,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");

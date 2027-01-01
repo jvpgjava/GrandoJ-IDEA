@@ -24,6 +24,7 @@ import {
   type SearchMatch,
   type WorkspaceInfo,
 } from "./bridge/ideClient";
+import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
@@ -520,10 +521,11 @@ export function App() {
           )}
 
           {leftPanel === "ai" && (
-            <div className="panel-placeholder">
-              <strong>CreatingJ AI</strong>
-              <p>Integração direta com a API hospedada do CreatingJ na próxima PR.</p>
-            </div>
+            <AiPanel
+              activePath={activeTab?.path ?? null}
+              activeContent={activeTab?.content ?? ""}
+              onStatusMessage={setStatusMessage}
+            />
           )}
         </aside>
 
