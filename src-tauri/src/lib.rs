@@ -1,5 +1,6 @@
 use grandoj_core::{IdeSettings, WorkspaceInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
+use grandoj_terminal::{CommandOutput, DiscoveredTask};
 use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -137,6 +138,41 @@ fn git_log(limit: Option<usize>, state: State<'_, AppState>) -> Result<Vec<GitCo
     grandoj_git::recent_commits(&root, limit.unwrap_or(15)).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn discover_workspace_tasks(state: State<'_, AppState>) -> Result<Vec<DiscoveredTask>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    Ok(grandoj_terminal::discover_tasks(&root))
+}
+
+#[tauri::command]
+async fn run_workspace_task(
+    program: String,
+    args: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<CommandOutput, String> {
+    let root = {
+        let guard = state.workspace_root.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_terminal::run_program(&root, &program, &args, 120)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn run_terminal_command(
+    command_line: String,
+    state: State<'_, AppState>,
+) -> Result<CommandOutput, String> {
+    let root = {
+        let guard = state.workspace_root.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_terminal::run_shell_line(&root, &command_line, 120)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -157,6 +193,9 @@ pub fn run() {
             git_branches,
             git_checkout,
             git_log,
+            discover_workspace_tasks,
+            run_workspace_task,
+            run_terminal_command,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");

@@ -21,6 +21,7 @@ import {
 import { CodeEditor } from "./components/CodeEditor";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
+import { TerminalDock } from "./components/TerminalPanel";
 import { detectLanguageLabel } from "./utils/languages";
 
 interface OpenTab {
@@ -29,7 +30,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "terminal" | "ai";
+type LeftPanel = "project" | "search" | "git" | "ai";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -38,6 +39,7 @@ export function App() {
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>("project");
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [branch, setBranch] = useState<string>("main");
   const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
   const [searchQuery, setSearchQuery] = useState("");
@@ -142,6 +144,9 @@ export function App() {
       ) {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (event.altKey && event.key === "F12") {
+        event.preventDefault();
+        setTerminalOpen((prev) => !prev);
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
       }
@@ -243,9 +248,9 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "terminal" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("terminal")}
-            title="Terminal (Etapa 6)"
+            className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
+            onClick={() => setTerminalOpen((prev) => !prev)}
+            title="Terminal e Tarefas (Alt+F12)"
           >
             <Terminal size={18} />
           </button>
@@ -307,13 +312,6 @@ export function App() {
               onBranchChange={setBranch}
               onStatusMessage={setStatusMessage}
             />
-          )}
-
-          {leftPanel === "terminal" && (
-            <div className="panel-placeholder">
-              <strong>Terminal &amp; Tarefas</strong>
-              <p>Previsto para a Etapa 6 (`grandoj-terminal`): múltiplas sessões PTY e runner.</p>
-            </div>
           )}
 
           {leftPanel === "ai" && (
@@ -390,6 +388,13 @@ export function App() {
               <p>Selecione um arquivo no explorador ou pressione Ctrl+Shift+F para buscar.</p>
             </div>
           )}
+
+          {terminalOpen ? (
+            <TerminalDock
+              onClose={() => setTerminalOpen(false)}
+              onStatusMessage={setStatusMessage}
+            />
+          ) : null}
         </main>
       </div>
 

@@ -68,6 +68,24 @@ export interface GitStatusSummary {
   changes: GitChange[];
 }
 
+export interface DiscoveredTask {
+  id: string;
+  label: string;
+  source: string;
+  program: string;
+  args: string[];
+}
+
+export interface CommandOutput {
+  program: string;
+  args: string[];
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  duration_ms: number;
+  timed_out: boolean;
+}
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -318,5 +336,46 @@ export const ideClient = {
       return invoke<GitCommitEntry[]>("git_log", { limit });
     }
     return mockCommits.slice(0, limit);
+  },
+
+  async discoverTasks(): Promise<DiscoveredTask[]> {
+    if (isTauriRuntime()) {
+      return invoke<DiscoveredTask[]>("discover_workspace_tasks");
+    }
+    return [
+      { id: "cargo:test", label: "cargo test", source: "Cargo", program: "cargo", args: ["test"] },
+      { id: "js:test", label: "pnpm test", source: "package.json", program: "pnpm", args: ["test"] },
+      { id: "js:build", label: "pnpm build", source: "package.json", program: "pnpm", args: ["build"] },
+    ];
+  },
+
+  async runTask(program: string, args: string[]): Promise<CommandOutput> {
+    if (isTauriRuntime()) {
+      return invoke<CommandOutput>("run_workspace_task", { program, args });
+    }
+    return {
+      program,
+      args,
+      exit_code: 0,
+      stdout: `[preview] executado: ${program} ${args.join(" ")}\n`,
+      stderr: "",
+      duration_ms: 42,
+      timed_out: false,
+    };
+  },
+
+  async runTerminalCommand(commandLine: string): Promise<CommandOutput> {
+    if (isTauriRuntime()) {
+      return invoke<CommandOutput>("run_terminal_command", { commandLine });
+    }
+    return {
+      program: "sh",
+      args: ["-lc", commandLine],
+      exit_code: 0,
+      stdout: `[preview] $ ${commandLine}\n`,
+      stderr: "",
+      duration_ms: 15,
+      timed_out: false,
+    };
   },
 };
