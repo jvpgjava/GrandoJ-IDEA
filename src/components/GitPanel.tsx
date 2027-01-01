@@ -1,4 +1,14 @@
-import { GitBranch as GitBranchIcon, Minus, Plus, RefreshCw } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  GitBranch as GitBranchIcon,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   ideClient,
@@ -18,6 +28,8 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [commits, setCommits] = useState<GitCommitEntry[]>([]);
   const [commitMsg, setCommitMsg] = useState("");
+  const [newBranchName, setNewBranchName] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null);
   const [diffTitle, setDiffTitle] = useState<string | null>(null);
   const [diffText, setDiffText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -42,21 +54,14 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
   }, [onBranchChange]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
   }, [refresh]);
 
-  const handleStage = async (path: string) => {
+  const runAction = async (fn: () => Promise<unknown>, okMsg?: string) => {
     try {
-      await ideClient.gitStage(path);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleUnstage = async (path: string) => {
-    try {
-      await ideClient.gitUnstage(path);
+      setError(null);
+      await fn();
+      if (okMsg) onStatusMessage(okMsg);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -68,32 +73,6 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
       const diff = await ideClient.gitDiff(path, staged);
       setDiffTitle(`${path} (${staged ? "staged" : "working tree"})`);
       setDiffText(diff || "(sem diferenças visíveis)");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleCommit = async () => {
-    if (!commitMsg.trim()) return;
-    try {
-      setError(null);
-      await ideClient.gitCommit(commitMsg);
-      onStatusMessage(`Commit criado: ${commitMsg.trim()}`);
-      setCommitMsg("");
-      setDiffTitle(null);
-      setDiffText("");
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleCheckout = async (branchName: string) => {
-    try {
-      setError(null);
-      await ideClient.gitCheckout(branchName, false);
-      onStatusMessage(`Branch ativa: ${branchName}`);
-      await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -115,9 +94,48 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
     <div className="git-panel">
       <div className="panel-header git-header">
         <span>GIT</span>
-        <button type="button" className="icon-btn" onClick={refresh} title="Atualizar status">
-          <RefreshCw size={12} />
-        </button>
+        <div className="dock-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void runAction(() => ideClient.gitFetch(), "Git fetch concluído")}
+            title="Fetch"
+          >
+            <RefreshCw size={12} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void runAction(() => ideClient.gitPull(), "Git pull concluído")}
+            title="Pull"
+          >
+            <ArrowDownToLine size={12} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void runAction(() => ideClient.gitPush(), "Git push concluído")}
+            title="Push"
+          >
+            <ArrowUpFromLine size={12} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void runAction(() => ideClient.gitStashSave(), "Alterações em stash")}
+            title="Stash Save"
+          >
+            <Archive size={12} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => void runAction(() => ideClient.gitStashPop(), "Stash aplicado")}
+            title="Stash Pop"
+          >
+            <ArchiveRestore size={12} />
+          </button>
+        </div>
       </div>
 
       <div className="git-branch-bar">
@@ -125,7 +143,12 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
         <select
           aria-label="Selecionar branch"
           value={status?.branch ?? ""}
-          onChange={(e) => handleCheckout(e.target.value)}
+          onChange={(e) =>
+            void runAction(
+              () => ideClient.gitCheckout(e.target.value, false),
+              `Branch ativa: ${e.target.value}`,
+            )
+          }
         >
           {branches.map((b) => (
             <option key={b.name} value={b.name}>
@@ -133,6 +156,27 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="git-new-branch-row">
+        <input
+          type="text"
+          value={newBranchName}
+          onChange={(e) => setNewBranchName(e.target.value)}
+          placeholder="nova-branch..."
+        />
+        <button
+          type="button"
+          className="mini-btn"
+          disabled={!newBranchName.trim()}
+          onClick={() => {
+            const name = newBranchName.trim();
+            setNewBranchName("");
+            void runAction(() => ideClient.gitCheckout(name, true), `Branch criada: ${name}`);
+          }}
+        >
+          <Plus size={11} /> Branch
+        </button>
       </div>
 
       <div className="git-commit-box">
@@ -146,11 +190,41 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
           type="button"
           className="commit-btn"
           disabled={!commitMsg.trim() || stagedChanges.length === 0}
-          onClick={handleCommit}
+          onClick={() => {
+            const msg = commitMsg.trim();
+            void runAction(async () => {
+              await ideClient.gitCommit(msg);
+              setCommitMsg("");
+              setDiffTitle(null);
+              setDiffText("");
+            }, `Commit criado: ${msg}`);
+          }}
         >
           Commit ({stagedChanges.length})
         </button>
       </div>
+
+      {confirmDiscard ? (
+        <div className="tree-confirm-box">
+          <span>Descartar alterações de `{confirmDiscard}`?</span>
+          <div className="tree-confirm-actions">
+            <button
+              type="button"
+              className="mini-btn is-danger"
+              onClick={() => {
+                const target = confirmDiscard;
+                setConfirmDiscard(null);
+                void runAction(() => ideClient.gitDiscard(target), `Descartado: ${target}`);
+              }}
+            >
+              Descartar
+            </button>
+            <button type="button" className="mini-btn" onClick={() => setConfirmDiscard(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {error ? <div className="git-error">{error}</div> : null}
 
@@ -161,7 +235,7 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
             <button
               type="button"
               className="git-file-btn"
-              onClick={() => handleViewDiff(item.path, true)}
+              onClick={() => void handleViewDiff(item.path, true)}
               title="Ver diff staged"
             >
               <span className="git-badge is-staged">{item.status_code.trim() || "M"}</span>
@@ -170,7 +244,7 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
             <button
               type="button"
               className="icon-btn"
-              onClick={() => handleUnstage(item.path)}
+              onClick={() => void runAction(() => ideClient.gitUnstage(item.path))}
               title="Remover do stage"
             >
               <Minus size={12} />
@@ -184,7 +258,7 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
             <button
               type="button"
               className="git-file-btn"
-              onClick={() => handleViewDiff(item.path, false)}
+              onClick={() => void handleViewDiff(item.path, false)}
               onDoubleClick={() => onOpenFile(item.path)}
               title="Clique para diff, duplo clique para abrir"
             >
@@ -194,7 +268,15 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
             <button
               type="button"
               className="icon-btn"
-              onClick={() => handleStage(item.path)}
+              onClick={() => setConfirmDiscard(item.path)}
+              title="Descartar alterações"
+            >
+              <RotateCcw size={12} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void runAction(() => ideClient.gitStage(item.path))}
               title="Adicionar ao stage"
             >
               <Plus size={12} />
@@ -205,7 +287,22 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
         {diffTitle ? (
           <div className="git-diff-box">
             <div className="git-section-title">DIFF: {diffTitle}</div>
-            <pre className="git-diff-pre">{diffText}</pre>
+            <div className="git-diff-pre">
+              {diffText.split("\n").map((line, idx) => {
+                const cls = line.startsWith("+") && !line.startsWith("+++")
+                  ? "diff-add"
+                  : line.startsWith("-") && !line.startsWith("---")
+                    ? "diff-del"
+                    : line.startsWith("@@")
+                      ? "diff-hunk"
+                      : "";
+                return (
+                  <div key={idx} className={`diff-line ${cls}`}>
+                    {line || " "}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         ) : null}
 

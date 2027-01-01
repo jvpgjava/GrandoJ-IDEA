@@ -1315,3 +1315,92 @@ body,
   color: var(--text);
   font-size: 12px;
 }
+
+.tabs-bar {
+  justify-content: space-between;
+}
+
+.tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  flex: 1;
+}
+
+.icon-btn.is-split-active {
+  color: var(--accent);
+  background: var(--bg-selected);
+}
+
+.editor-container.is-split {
+  display: flex;
+  gap: 1px;
+  background: var(--border-subtle);
+}
+
+.editor-pane {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-island);
+}
+
+.split-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.split-header select {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.git-new-branch-row {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.git-new-branch-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.diff-line {
+  white-space: pre;
+}
+
+.diff-line.diff-add {
+  color: var(--status-ok);
+  background: color-mix(in srgb, var(--status-ok) 12%, transparent);
+}
+
+.diff-line.diff-del {
+  color: var(--status-err);
+  background: color-mix(in srgb, var(--status-err) 12%, transparent);
+}
+
+.diff-line.diff-hunk {
+  color: var(--accent);
+}

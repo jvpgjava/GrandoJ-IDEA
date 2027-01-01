@@ -521,6 +521,51 @@ export const ideClient = {
     return mockCommits.slice(0, limit);
   },
 
+  async gitDiscard(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("git_discard", { path });
+    }
+    mockGitStatus = {
+      ...mockGitStatus,
+      changes: mockGitStatus.changes.filter((c) => c.path !== path),
+    };
+  },
+
+  async gitStashSave(message?: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_stash_save", { message: message ?? null });
+    }
+    return "[preview] alterações salvas em stash";
+  },
+
+  async gitStashPop(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_stash_pop");
+    }
+    return "[preview] stash aplicado";
+  },
+
+  async gitFetch(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_fetch");
+    }
+    return "[preview] fetch concluído";
+  },
+
+  async gitPull(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_pull");
+    }
+    return "[preview] pull concluído";
+  },
+
+  async gitPush(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_push");
+    }
+    return "[preview] push concluído";
+  },
+
   async discoverTasks(): Promise<DiscoveredTask[]> {
     if (isTauriRuntime()) {
       return invoke<DiscoveredTask[]>("discover_workspace_tasks");

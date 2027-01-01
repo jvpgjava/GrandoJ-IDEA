@@ -236,6 +236,42 @@ fn git_log(limit: Option<usize>, state: State<'_, AppState>) -> Result<Vec<GitCo
 }
 
 #[tauri::command]
+fn git_discard(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::discard_file(&root, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_stash_save(message: Option<String>, state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::stash_save(&root, message.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_stash_pop(state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::stash_pop(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_fetch(state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::fetch_remote(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_pull(state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::pull_remote(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_push(state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::push_remote(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn discover_workspace_tasks(state: State<'_, AppState>) -> Result<Vec<DiscoveredTask>, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     Ok(grandoj_terminal::discover_tasks(&root))
@@ -460,6 +496,12 @@ pub fn run() {
             git_branches,
             git_checkout,
             git_log,
+            git_discard,
+            git_stash_save,
+            git_stash_pop,
+            git_fetch,
+            git_pull,
+            git_push,
             discover_workspace_tasks,
             run_workspace_task,
             run_terminal_command,
