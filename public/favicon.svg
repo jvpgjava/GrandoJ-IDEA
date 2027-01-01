@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#191a1c" />
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#3871e1" stroke-width="3" />
+  <text x="32" y="41" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="26" fill="#dfe1e5">GJ</text>
+</svg>

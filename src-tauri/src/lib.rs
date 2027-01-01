@@ -3,6 +3,7 @@ use grandoj_core::{
     CoreError, IdeSettings, WorkspaceInfo, WorkspaceTrustStore, load_json_or_default,
     save_json_atomic,
 };
+use grandoj_db::{DbQueryResult, DbTableInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
 use grandoj_lsp::{DiagnosticItem, DocumentSymbolItem, LspHoverResult, LspServerStatus};
@@ -410,6 +411,27 @@ async fn ai_send_message(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn db_list_tables(
+    db_path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<DbTableInfo>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_db::list_tables(&root, &db_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn db_execute_query(
+    db_path: String,
+    sql: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<DbQueryResult, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_db::execute_query(&root, &db_path, &sql, limit.unwrap_or(200))
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -446,6 +468,8 @@ pub fn run() {
             query_lsp_hover,
             parse_http_file,
             execute_http_request,
+            db_list_tables,
+            db_execute_query,
             ai_get_config,
             ai_save_config,
             ai_system_status,

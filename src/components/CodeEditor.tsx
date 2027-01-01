@@ -4,13 +4,15 @@ import { indentUnit } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import type { IdeTheme } from "../bridge/ideClient";
+import { vim } from "@replit/codemirror-vim";
+import type { IdeTheme, KeymapProfile } from "../bridge/ideClient";
 import { getLanguageExtension } from "../utils/languages";
 
 interface CodeEditorProps {
   path: string;
   value: string;
   theme: IdeTheme;
+  keymapProfile: KeymapProfile;
   fontSize: number;
   tabSize: number;
   showLineNumbers: boolean;
@@ -28,6 +30,7 @@ export function CodeEditor({
   path,
   value,
   theme,
+  keymapProfile,
   fontSize,
   tabSize,
   showLineNumbers,
@@ -50,6 +53,7 @@ export function CodeEditor({
     if (!parent) return;
 
     const extensions = [
+      ...(keymapProfile === "vim" ? [vim()] : []),
       history(),
       keymap.of([
         ...defaultKeymap,
@@ -69,7 +73,21 @@ export function CodeEditor({
         "&": {
           height: "100%",
           fontSize: `${fontSize}px`,
-          fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+          fontFamily: "'JetBrains Mono', Consolas, monospace",
+          backgroundColor: "var(--bg-island)",
+          color: "var(--fg-editor)",
+        },
+        ".cm-gutters": {
+          backgroundColor: "var(--bg-island)",
+          color: "var(--fg-gutter)",
+          borderRight: "1px solid var(--border-subtle)",
+        },
+        ".cm-activeLineGutter": {
+          backgroundColor: "transparent",
+          color: "var(--fg-line-current)",
+        },
+        ".cm-activeLine": {
+          backgroundColor: "var(--bg-current-line)",
         },
         ".cm-scroller": { overflow: "auto" },
       }),
@@ -107,7 +125,7 @@ export function CodeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [path, theme, fontSize, tabSize, showLineNumbers, wordWrap, skipHeavyHighlight]);
+  }, [path, theme, keymapProfile, fontSize, tabSize, showLineNumbers, wordWrap, skipHeavyHighlight]);
 
   useEffect(() => {
     const view = viewRef.current;
