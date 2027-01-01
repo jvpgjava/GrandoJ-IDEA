@@ -33,14 +33,15 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | --- | --- | --- |
 | `crates/grandoj-core` | Rust | Configurações da IDE, perfis de atalho (IntelliJ/Vim/Híbrido), temas e metadados de workspace |
 | `crates/grandoj-vfs` | Rust (`ignore`) | Árvore de arquivos respeitando `.gitignore`, leitura/escrita segura e busca universal no projeto |
-| `crates/grandoj-git` | Rust | Status, diff, stage/unstage, commit, troca de branches e histórico recente |
-| `crates/grandoj-terminal` | Rust (`tokio`) | Descoberta automática de tarefas (Cargo, npm/pnpm, Maven, Gradle, Go, Make) e executor de comandos |
-| `crates/grandoj-lsp` | Rust (`serde_json`) | Detecção de servidores LSP locais, framing JSON-RPC (`Content-Length`), diagnósticos rápidos e hover stdio |
+| `crates/grandoj-git` | Rust | Status, diff colorido, stage/unstage, discard, stash, fetch/pull/push, commit, branches e histórico recente |
+| `crates/grandoj-terminal` | Rust (`tokio` + `portable-pty`) | Sessões PTY interativas (`@xterm/xterm`), descoberta de tarefas e Test Runner integrado |
+| `crates/grandoj-lsp` | Rust (`serde_json`) | Gerenciador LSP persistente (`didOpen`/`didChange`), autocomplete, diagnósticos, hover e Go-to-Definition (`F12`) |
+| `crates/grandoj-dap` | Rust (`serde_json`) | Depurador Debug Adapter Protocol (`codelldb`, `debugpy`, `dlv`, `netcoredbg`), breakpoints e `.grandoj/launch.json` |
 | `crates/grandoj-http` | Rust (`reqwest`) | Parser `.http` e cliente HTTP assíncrono com formatação automática de JSON |
 | `crates/grandoj-db` | Rust (`rusqlite` bundled) | Cliente SQLite integrado para listar tabelas, schemas e executar consultas SQL |
-| `crates/grandoj-ai` | Rust (`reqwest`) | Integração com a API `/api/v1` e stream SSE do **CreatingJ AI** com redação de segredos |
-| `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), Workspace Trust persistente e empacotamento multiplataforma |
-| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador com CRUD, abas, Git, terminal, LSP, Cliente HTTP, Banco SQLite, CreatingJ AI, modo Vim, `Ctrl+K` e `Ctrl+,`) |
+| `crates/grandoj-ai` | Rust (`reqwest` + `sha2`) | **CreatingJ AI** com login **OAuth PKCE S256**, refresh token, `/api/v1` SSE e redação de segredos |
+| `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), Workspace Trust, diálogos nativos de pasta e empacotamento multiplataforma |
+| `src/` | React 19 + TypeScript + CodeMirror 6 | Tema **Islands Dark/Light**, Split Editor, `@xterm/xterm`, Vim mode, Debug/HTTP/SQLite, CreatingJ AI Diff Apply, `Ctrl+K` e `Ctrl+,` |
 
 ---
 
@@ -48,12 +49,13 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 
 - [x] **Etapa 1 — Núcleo e Workspace (`grandoj-core`)**: estrutura do workspace Rust, configurações atômicas, Modo Lite, perfis de atalhos e `WorkspaceTrustStore`.
 - [x] **Etapa 2 — VFS e Busca (`grandoj-vfs`)**: árvore de diretórios rápida respeitando `.gitignore`, CRUD seguro, busca no projeto e máscara de `.env`.
-- [x] **Etapa 3 — Shell Desktop (`src-tauri`)**: comandos Tauri tipados e ponte nativa para o WebView.
-- [x] **Etapa 4 — Interface Base da IDE (`src/`)**: layout estilo IntelliJ/GrandoJ, explorador clicável, editor CodeMirror 6 com abas, Busca Universal (`Ctrl+K`) e Configurações (`Ctrl+,`).
-- [x] **Etapa 5 — Git Integrado (`grandoj-git`)**: status por arquivo, diff, stage/unstage, commit, troca de branches e log recente.
-- [x] **Etapa 6 — Terminal Integrado e Tarefas (`grandoj-terminal`)**: múltiplas sessões no dock inferior (`Alt+F12`) e detecção automática de tarefas (Cargo, npm/pnpm, Maven, Gradle, Go, Python, Make).
-- [x] **Etapa 7 — LSP e Inteligência de Código (`grandoj-lsp`)**: detecção de servidores LSP locais sem download automático, hover stdio, diagnósticos rápidos e outline leve.
-- [x] **Etapa 8 — Integração com IA do CreatingJ (`grandoj-ai`)**: conexão configurável com `/api/v1` e stream SSE do CreatingJ, proteção contra vazamento de segredos e ações rápidas sobre o arquivo ativo.
+- [x] **Etapa 3 — Shell Desktop (`src-tauri`)**: comandos Tauri tipados, diálogo nativo de pasta (`tauri-plugin-dialog`) e ponte nativa para o WebView.
+- [x] **Etapa 4 — Interface Base & Visual Islands (`src/`)**: layout JetBrains Islands Dark & Light, Split Editor lado a lado, CodeMirror 6 com modo Vim e múltiplas linguagens, Busca Universal (`Ctrl+K`) e Configurações (`Ctrl+,`).
+- [x] **Etapa 5 — Git Integrado (`grandoj-git`)**: status por arquivo, diff colorido, stage/unstage, discard, stash, fetch/pull/push, commit, branches e log recente.
+- [x] **Etapa 6 — Terminal PTY, Tarefas & Test Runner (`grandoj-terminal`)**: terminal interativo via `portable-pty` + `@xterm/xterm` (`Alt+F12`), descoberta de tarefas e painel Test Runner.
+- [x] **Etapa 7 — LSP Persistente & Inteligência de Código (`grandoj-lsp`)**: sessões stdio persistentes sem download automático, autocomplete, diagnósticos em tempo real, hover, outline e `F12` Go-to-Definition.
+- [x] **Etapa 8 — HTTP Client, SQLite & Depurador DAP (`grandoj-http`, `grandoj-db`, `grandoj-dap`)**: cliente `.http`, navegador SQLite embutido e depurador DAP com breakpoints clicáveis, call stack e variáveis.
+- [x] **Etapa 9 — Integração CreatingJ AI PKCE & Diff Apply (`grandoj-ai`)**: autenticação OAuth PKCE loopback (`127.0.0.1`), renovação automática de token, stream SSE `/api/v1`, proteção contra vazamento de segredos e preview de diff + aplicação no arquivo ativo.
 
 ---
 
@@ -70,10 +72,12 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 pnpm install
 ```
 
-### 2. Rodar testes do núcleo Rust
+### 2. Rodar testes completos do workspace Rust e frontend
 
 ```bash
-cargo test --workspace --exclude grandoj-idea-tauri
+cargo test --workspace
+pnpm test
+pnpm build
 ```
 
 ### 3. Rodar a interface web em modo desenvolvimento
@@ -82,8 +86,9 @@ cargo test --workspace --exclude grandoj-idea-tauri
 pnpm dev
 ```
 
-### 4. Rodar o app desktop com Tauri (requer bibliotecas WebKit/GTK no Linux)
+### 4. Rodar ou empacotar o app desktop com Tauri (Linux, Windows e macOS via GitHub Actions)
 
 ```bash
 pnpm tauri dev
+pnpm tauri build
 ```

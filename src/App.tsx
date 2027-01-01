@@ -595,6 +595,17 @@ export function App() {
             <AiPanel
               activePath={activeTab?.path ?? null}
               activeContent={activeTab?.content ?? ""}
+              onApplyCodeToActiveFile={(nextContent) => {
+                if (!activeTab) return;
+                setTabs((prev) =>
+                  prev.map((tab) =>
+                    tab.path === activeTab.path ? { ...tab, content: nextContent } : tab,
+                  ),
+                );
+                setStatusMessage(
+                  `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
+                );
+              }}
               onStatusMessage={setStatusMessage}
             />
           )}
