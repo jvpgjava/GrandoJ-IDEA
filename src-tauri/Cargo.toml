@@ -1,0 +1,22 @@
+[package]
+name = "grandoj-idea-tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Desktop shell for GrandoJ-IDEA"
+
+[lib]
+name = "grandoj_idea_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+grandoj-core = { path = "../crates/grandoj-core" }
+grandoj-vfs = { path = "../crates/grandoj-vfs" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tokio.workspace = true

@@ -1,0 +1,98 @@
+use grandoj_core::{IdeSettings, WorkspaceInfo};
+use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::State;
+
+pub struct AppState {
+    pub workspace_root: Mutex<PathBuf>,
+    pub settings: Mutex<IdeSettings>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Self {
+            workspace_root: Mutex::new(cwd),
+            settings: Mutex::new(IdeSettings::default()),
+        }
+    }
+}
+
+#[tauri::command]
+fn get_workspace_info(state: State<'_, AppState>) -> Result<WorkspaceInfo, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    Ok(WorkspaceInfo::new(root.clone()))
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Result<IdeSettings, String> {
+    let settings = state.settings.lock().map_err(|e| e.to_string())?;
+    Ok(settings.clone())
+}
+
+#[tauri::command]
+fn update_settings(
+    new_settings: IdeSettings,
+    state: State<'_, AppState>,
+) -> Result<IdeSettings, String> {
+    let mut settings = state.settings.lock().map_err(|e| e.to_string())?;
+    *settings = new_settings.clone();
+    Ok(new_settings)
+}
+
+#[tauri::command]
+fn list_workspace_tree(
+    max_depth: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<FileEntry>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::list_tree(&root, max_depth).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_workspace_file(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<FileContent, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::read_file(&root, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn write_workspace_file(
+    path: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::write_file(&root, &path, &content).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn search_workspace(
+    query: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchMatch>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::search_in_workspace(&root, &query, limit.unwrap_or(100))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_workspace_info,
+            get_settings,
+            update_settings,
+            list_workspace_tree,
+            read_workspace_file,
+            write_workspace_file,
+            search_workspace,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar GrandoJ-IDEA");
+}
