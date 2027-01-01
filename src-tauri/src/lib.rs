@@ -1,4 +1,7 @@
-use grandoj_core::{IdeSettings, WorkspaceInfo};
+use grandoj_core::{
+    CoreError, IdeSettings, WorkspaceInfo, WorkspaceTrustStore, load_json_or_default,
+    save_json_atomic,
+};
 use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
 use grandoj_lsp::{DocumentSymbolItem, LspServerStatus};
 use grandoj_terminal::{CommandOutput, DiscoveredTask};
@@ -10,22 +13,75 @@ use tauri::State;
 pub struct AppState {
     pub workspace_root: Mutex<PathBuf>,
     pub settings: Mutex<IdeSettings>,
+    pub trust_store: Mutex<WorkspaceTrustStore>,
+    pub config_dir: PathBuf,
+}
+
+fn resolve_config_dir() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("grandoj-idea");
+    }
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        return PathBuf::from(home).join(".config").join("grandoj-idea");
+    }
+    PathBuf::from(".grandoj-idea")
 }
 
 impl Default for AppState {
     fn default() -> Self {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let config_dir = resolve_config_dir();
+        let settings: IdeSettings = load_json_or_default(&config_dir.join("settings.json"));
+        let trust_store: WorkspaceTrustStore = load_json_or_default(&config_dir.join("trust.json"));
+
         Self {
             workspace_root: Mutex::new(cwd),
-            settings: Mutex::new(IdeSettings::default()),
+            settings: Mutex::new(settings),
+            trust_store: Mutex::new(trust_store),
+            config_dir,
         }
     }
+}
+
+fn ensure_trusted(state: &State<'_, AppState>, root: &PathBuf) -> Result<(), String> {
+    let store = state.trust_store.lock().map_err(|e| e.to_string())?;
+    if !store.is_trusted(root) {
+        return Err(CoreError::UntrustedWorkspace.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
 fn get_workspace_info(state: State<'_, AppState>) -> Result<WorkspaceInfo, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
-    Ok(WorkspaceInfo::new(root.clone()))
+    let store = state.trust_store.lock().map_err(|e| e.to_string())?;
+    let trusted = store.is_trusted(&root);
+    Ok(WorkspaceInfo::new(root.clone()).with_trust(trusted))
+}
+
+#[tauri::command]
+fn set_workspace_trust(trusted: bool, state: State<'_, AppState>) -> Result<WorkspaceInfo, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    let mut store = state.trust_store.lock().map_err(|e| e.to_string())?;
+    store.set_trusted(&root, trusted).map_err(|e| e.to_string())?;
+    save_json_atomic(&state.config_dir.join("trust.json"), &*store).map_err(|e| e.to_string())?;
+    Ok(WorkspaceInfo::new(root.clone()).with_trust(trusted))
+}
+
+#[tauri::command]
+fn open_workspace_dir(path: String, state: State<'_, AppState>) -> Result<WorkspaceInfo, String> {
+    let candidate = PathBuf::from(path.trim());
+    if !candidate.is_dir() {
+        return Err(format!("diretório não encontrado: {path}"));
+    }
+    let canonical = std::fs::canonicalize(&candidate).map_err(|e| e.to_string())?;
+    {
+        let mut root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+        *root = canonical.clone();
+    }
+    let store = state.trust_store.lock().map_err(|e| e.to_string())?;
+    let trusted = store.is_trusted(&canonical);
+    Ok(WorkspaceInfo::new(canonical).with_trust(trusted))
 }
 
 #[tauri::command]
@@ -41,6 +97,8 @@ fn update_settings(
 ) -> Result<IdeSettings, String> {
     let mut settings = state.settings.lock().map_err(|e| e.to_string())?;
     *settings = new_settings.clone();
+    save_json_atomic(&state.config_dir.join("settings.json"), &*settings)
+        .map_err(|e| e.to_string())?;
     Ok(new_settings)
 }
 
@@ -54,10 +112,17 @@ fn list_workspace_tree(
 }
 
 #[tauri::command]
-fn read_workspace_file(
-    path: String,
+fn find_workspace_files(
+    query: String,
+    limit: Option<usize>,
     state: State<'_, AppState>,
-) -> Result<FileContent, String> {
+) -> Result<Vec<FileEntry>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::find_files(&root, &query, limit.unwrap_or(50)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_workspace_file(path: String, state: State<'_, AppState>) -> Result<FileContent, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_vfs::read_file(&root, &path).map_err(|e| e.to_string())
 }
@@ -70,6 +135,39 @@ fn write_workspace_file(
 ) -> Result<(), String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_vfs::write_file(&root, &path, &content).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_workspace_file(
+    path: String,
+    initial_content: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::create_file(&root, &path, initial_content.as_deref().unwrap_or(""))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_workspace_dir(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::create_dir(&root, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rename_workspace_path(
+    from_path: String,
+    to_path: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::rename_path(&root, &from_path, &to_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_workspace_path(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::delete_path(&root, &path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -90,11 +188,7 @@ fn git_status(state: State<'_, AppState>) -> Result<GitStatusSummary, String> {
 }
 
 #[tauri::command]
-fn git_diff(
-    path: String,
-    staged: bool,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
+fn git_diff(path: String, staged: bool, state: State<'_, AppState>) -> Result<String, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_git::get_diff(&root, &path, staged).map_err(|e| e.to_string())
 }
@@ -124,11 +218,7 @@ fn git_branches(state: State<'_, AppState>) -> Result<Vec<GitBranch>, String> {
 }
 
 #[tauri::command]
-fn git_checkout(
-    branch: String,
-    create: bool,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+fn git_checkout(branch: String, create: bool, state: State<'_, AppState>) -> Result<(), String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_git::checkout_branch(&root, &branch, create).map_err(|e| e.to_string())
 }
@@ -155,6 +245,7 @@ async fn run_workspace_task(
         let guard = state.workspace_root.lock().map_err(|e| e.to_string())?;
         guard.clone()
     };
+    ensure_trusted(&state, &root)?;
     grandoj_terminal::run_program(&root, &program, &args, 120)
         .await
         .map_err(|e| e.to_string())
@@ -169,6 +260,7 @@ async fn run_terminal_command(
         let guard = state.workspace_root.lock().map_err(|e| e.to_string())?;
         guard.clone()
     };
+    ensure_trusted(&state, &root)?;
     grandoj_terminal::run_shell_line(&root, &command_line, 120)
         .await
         .map_err(|e| e.to_string())
@@ -190,11 +282,18 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_workspace_info,
+            set_workspace_trust,
+            open_workspace_dir,
             get_settings,
             update_settings,
             list_workspace_tree,
+            find_workspace_files,
             read_workspace_file,
             write_workspace_file,
+            create_workspace_file,
+            create_workspace_dir,
+            rename_workspace_path,
+            delete_workspace_path,
             search_workspace,
             git_status,
             git_diff,
