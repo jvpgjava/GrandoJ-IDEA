@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/grandoj-core",
+    "crates/grandoj-vfs",
 ]
 
 [workspace.package]
