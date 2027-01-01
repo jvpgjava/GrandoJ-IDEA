@@ -1,0 +1,83 @@
+<p align="center">
+  <strong>GrandoJ-IDEA</strong><br />
+  <em>IDE desktop leve, rápida e de baixo consumo de memória — escrita do zero em Rust, Tauri v2 e TypeScript.</em>
+</p>
+
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-Workspace-dea584?style=flat-square&logo=rust&logoColor=black" />
+  <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square&logo=tauri&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-React-3178c6?style=flat-square&logo=typescript&logoColor=white" />
+  <img alt="CodeMirror 6" src="https://img.shields.io/badge/Editor-CodeMirror_6-d30707?style=flat-square" />
+  <img alt="Licença Apache-2.0" src="https://img.shields.io/badge/License-Apache_2.0-green?style=flat-square" />
+</p>
+
+---
+
+## Sobre o Projeto
+
+IDEs tradicionais baseadas em JVM ou Electron costumam consumir gigabytes de RAM logo ao abrir um projeto médio, travando em máquinas mais modestas ou quando há vários serviços rodando em paralelo.
+
+O **GrandoJ-IDEA** nasce como uma reescrita limpa e do zero de uma IDE desktop inspirada no fluxo do **IntelliJ IDEA** e na arquitetura modular do **OpenIDEA**, mas com foco total em **baixo consumo de memória**, **inicialização instantânea** e **identidade própria da família GrandoJ** (complementando o **GrandoJ-TUI** no terminal).
+
+O projeto é criado e mantido por **João Vitor Prestes Grando**.
+
+> **Estado do projeto:** em desenvolvimento ativo por etapas (`v0.1.0-dev`). Cada funcionalidade está sendo construída de forma incremental, testada e validada antes de avançar para a próxima fase.
+
+---
+
+## Arquitetura Modular
+
+O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface leve em **React + TypeScript + CodeMirror 6**, empacotados via **Tauri v2** (usando o WebView nativo do sistema operacional em vez de embarcar um Chromium inteiro):
+
+| Camada / Crate | Tecnologia | Responsabilidade |
+| --- | --- | --- |
+| `crates/grandoj-core` | Rust | Configurações da IDE, perfis de atalho (IntelliJ/Vim/Híbrido), temas e metadados de workspace |
+| `crates/grandoj-vfs` | Rust (`ignore`) | Árvore de arquivos respeitando `.gitignore`, leitura/escrita segura e busca universal no projeto |
+| `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), comandos assíncronos e empacotamento multiplataforma |
+| `src/` | React 19 + TypeScript + CodeMirror 6 | Interface da IDE (explorador, abas, breadcrumbs, editor, busca universal, paleta de ações e status bar) |
+
+---
+
+## Roadmap por Etapas
+
+- [x] **Etapa 1 — Núcleo e Workspace (`grandoj-core`)**: estrutura do workspace Rust, configurações, perfis de atalhos e temas.
+- [x] **Etapa 2 — VFS e Busca (`grandoj-vfs`)**: árvore de diretórios rápida respeitando `.gitignore`, abertura/salvamento de arquivos e busca no projeto.
+- [x] **Etapa 3 — Shell Desktop (`src-tauri`)**: comandos Tauri tipados e servidor local opcional para preview web em desenvolvimento.
+- [x] **Etapa 4 — Interface Base da IDE (`src/`)**: layout estilo IntelliJ/GrandoJ, explorador clicável, editor CodeMirror 6 com abas e destaque de sintaxe, paleta de ações e busca universal.
+- [ ] **Etapa 5 — Git Integrado (`grandoj-git`)**: status por arquivo, diff por hunk, stage/unstage, commit e branches.
+- [ ] **Etapa 6 — Terminal Integrado e Tarefas (`grandoj-terminal`)**: múltiplas sessões de terminal e detecção automática de tarefas (Maven, Gradle, npm, Cargo, Go, Python).
+- [ ] **Etapa 7 — LSP e Inteligência de Código (`grandoj-lsp`)**: diagnósticos, go-to-definition, referências, hover e autocomplete via Language Server Protocol.
+- [ ] **Etapa 8 — Integração com IA do CreatingJ**: chat contextual, explicação de erros, geração de testes e refatoração com preview em diff usando a API hospedada do CreatingJ.
+
+---
+
+## Início Rápido (Desenvolvimento Local)
+
+### Pré-requisitos
+
+- **Rust** (`rustup` / `cargo` 1.85+)
+- **Node.js** 22+ e **pnpm**
+
+### 1. Instalar dependências do frontend
+
+```bash
+pnpm install
+```
+
+### 2. Rodar testes do núcleo Rust
+
+```bash
+cargo test --workspace --exclude grandoj-idea-tauri
+```
+
+### 3. Rodar a interface web em modo desenvolvimento
+
+```bash
+pnpm dev
+```
+
+### 4. Rodar o app desktop com Tauri (requer bibliotecas WebKit/GTK no Linux)
+
+```bash
+pnpm tauri dev
+```
