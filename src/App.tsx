@@ -109,23 +109,21 @@ export function App() {
   const preZenLayoutRef = useRef<{ sidebarOpen: boolean; terminalOpen: boolean } | null>(null);
 
   const toggleZenMode = useCallback(() => {
-    setZenMode((prev) => {
-      const next = !prev;
-      if (next) {
-        preZenLayoutRef.current = { sidebarOpen, terminalOpen };
-        setSidebarOpen(false);
-        setTerminalOpen(false);
-        setStatusMessage("Modo Foco / Zen ativado (Ctrl+Shift+Z para sair)");
-      } else {
-        const restored = preZenLayoutRef.current ?? { sidebarOpen: true, terminalOpen: false };
-        preZenLayoutRef.current = null;
-        setSidebarOpen(restored.sidebarOpen);
-        setTerminalOpen(restored.terminalOpen);
-        setStatusMessage("Modo Foco / Zen desativado");
-      }
-      return next;
-    });
-  }, [sidebarOpen, terminalOpen]);
+    if (!zenMode) {
+      preZenLayoutRef.current = { sidebarOpen, terminalOpen };
+      setZenMode(true);
+      setSidebarOpen(false);
+      setTerminalOpen(false);
+      setStatusMessage("Modo Foco / Zen ativado (Ctrl+Shift+Z para sair)");
+    } else {
+      const restored = preZenLayoutRef.current ?? { sidebarOpen: true, terminalOpen: false };
+      preZenLayoutRef.current = null;
+      setZenMode(false);
+      setSidebarOpen(restored.sidebarOpen);
+      setTerminalOpen(restored.terminalOpen);
+      setStatusMessage("Modo Foco / Zen desativado");
+    }
+  }, [zenMode, sidebarOpen, terminalOpen]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
