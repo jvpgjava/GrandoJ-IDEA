@@ -76,7 +76,9 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | `F9` | Alternar breakpoint na linha atual (ou clique no gutter) |
 | `F12` | Go-to-Definition via servidor LSP conectado |
 | `Alt+F7` | Find Usages (encontrar usos do símbolo sob o cursor no workspace) |
+| `Shift+F6` | Rename Symbol (renomear símbolo por palavra inteira no workspace) |
 | `Alt+6` | Abrir dock de Problemas (erros e avisos nos arquivos abertos) |
+| `Alt+7` | Abrir painel Structure (símbolos e funções do arquivo ativo) |
 | `Alt+F12` | Alternar dock do Terminal PTY, Tarefas e Test Runner |
 | `Ctrl+,` | Abrir Configurações (Tema, Keymap Vim/IntelliJ, Modo Lite) |
 

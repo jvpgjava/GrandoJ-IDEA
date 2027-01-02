@@ -61,6 +61,13 @@ export interface TodoItem {
   text: string;
 }
 
+export interface RenameSymbolResult {
+  old_name: string;
+  new_name: string;
+  files_updated: string[];
+  replacements: number;
+}
+
 export interface GitChange {
   path: string;
   status_code: string;
@@ -616,6 +623,42 @@ export const ideClient = {
       }
     }
     return results;
+  },
+
+  async renameSymbol(oldName: string, newName: string): Promise<RenameSymbolResult> {
+    const from = oldName.trim();
+    const to = newName.trim();
+    if (!from || !to) {
+      throw new Error("Informe o nome atual e o novo nome do símbolo.");
+    }
+    if (isTauriRuntime()) {
+      return invoke<RenameSymbolResult>("rename_workspace_symbol", {
+        oldName: from,
+        newName: to,
+      });
+    }
+    const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, "g");
+    const filesUpdated: string[] = [];
+    let replacements = 0;
+    for (const [filePath, content] of mockFiles.entries()) {
+      let count = 0;
+      const next = content.replace(regex, () => {
+        count++;
+        return to;
+      });
+      if (count > 0) {
+        mockFiles.set(filePath, next);
+        filesUpdated.push(filePath);
+        replacements += count;
+      }
+    }
+    return {
+      old_name: from,
+      new_name: to,
+      files_updated: filesUpdated,
+      replacements,
+    };
   },
 
   async gitStatus(): Promise<GitStatusSummary> {

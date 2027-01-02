@@ -10,6 +10,7 @@ import {
   GitBranch,
   Globe,
   ListTodo,
+  ListTree,
   Maximize2,
   Minimize2,
   Moon,
@@ -52,6 +53,7 @@ import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
 import { type FileDiagnosticsGroup } from "./components/ProblemsPanel";
 import { SettingsModal } from "./components/SettingsModal";
+import { StructurePanel } from "./components/StructurePanel";
 import { TerminalDock } from "./components/TerminalPanel";
 import { TodoPanel } from "./components/TodoPanel";
 import {
@@ -62,6 +64,7 @@ import {
   type PaletteQuickAction,
 } from "./utils/commandPalette";
 import { detectLanguageLabel } from "./utils/languages";
+import { isValidIdentifier, replaceWholeWordInText } from "./utils/renameSymbol";
 import { computeLineDiffMarkers, mergeLineMarkers } from "./utils/vcsGutter";
 
 interface OpenTab {
@@ -70,7 +73,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "usages" | "todo" | "debug";
+type LeftPanel = "project" | "search" | "git" | "usages" | "todo" | "structure" | "debug";
 type RightPanel = "ai" | "lsp" | "http" | "db";
 
 export function App() {
@@ -119,6 +122,10 @@ export function App() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
   const [todoLoading, setTodoLoading] = useState(false);
+  const [renameDialog, setRenameDialog] = useState<{ oldName: string; usagesCount: number | null } | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteSelectedIndex, setPaletteSelectedIndex] = useState(0);
@@ -661,6 +668,10 @@ export function App() {
           setBottomDockView("problems");
           setTerminalOpen(true);
         }
+      } else if (event.altKey && event.key === "7") {
+        event.preventDefault();
+        setZenMode(false);
+        toggleSidePanel("structure");
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g") {
         event.preventDefault();
         setPaletteQuery(":");
@@ -717,6 +728,7 @@ export function App() {
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
         setSettingsOpen(false);
+        setRenameDialog(null);
       }
     };
 
@@ -798,6 +810,69 @@ export function App() {
     }
   }, []);
 
+  const openRenameDialog = useCallback((symbol: string) => {
+    const clean = symbol.trim();
+    if (!isValidIdentifier(clean)) {
+      setStatusMessage("Selecione um identificador válido para renomear (Shift+F6)");
+      return;
+    }
+    setRenameInput(clean);
+    setRenameError(null);
+    setRenameDialog({ oldName: clean, usagesCount: null });
+    void ideClient
+      .findUsages(clean, 500)
+      .then((hits) => {
+        setRenameDialog((curr) =>
+          curr && curr.oldName === clean ? { ...curr, usagesCount: hits.length } : curr,
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  const confirmRenameSymbol = useCallback(async () => {
+    if (!renameDialog || renameBusy) return;
+    const oldName = renameDialog.oldName;
+    const newName = renameInput.trim();
+    if (!isValidIdentifier(newName)) {
+      setRenameError("Use apenas letras, números e '_' (sem iniciar por número).");
+      return;
+    }
+    if (newName === oldName) {
+      setRenameDialog(null);
+      return;
+    }
+
+    setRenameBusy(true);
+    setRenameError(null);
+    try {
+      const diskResult = await ideClient.renameSymbol(oldName, newName);
+      const updatedSet = new Set(diskResult.files_updated);
+      let tabReplacements = 0;
+
+      setTabs((prev) =>
+        prev.map((tab) => {
+          const { nextText, count } = replaceWholeWordInText(tab.content, oldName, newName);
+          if (count === 0) return tab;
+          tabReplacements += count;
+          const nextSaved = updatedSet.has(tab.path)
+            ? replaceWholeWordInText(tab.savedContent, oldName, newName).nextText
+            : tab.savedContent;
+          return { ...tab, content: nextText, savedContent: nextSaved };
+        }),
+      );
+
+      const total = Math.max(diskResult.replacements, tabReplacements);
+      setRenameDialog(null);
+      setStatusMessage(
+        `Renomeado '${oldName}' → '${newName}' (${total} ocorrência(s) em ${diskResult.files_updated.length} arquivo(s))`,
+      );
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRenameBusy(false);
+    }
+  }, [renameBusy, renameDialog, renameInput]);
+
   const switchWorkspace = useCallback(async (targetPath: string) => {
     try {
       const ws = await ideClient.openWorkspaceDir(targetPath);
@@ -861,6 +936,17 @@ export function App() {
           setZenMode(false);
           setBottomDockView("problems");
           setTerminalOpen(true);
+        },
+      },
+      {
+        id: "open-structure",
+        label: "Abrir Structure (Símbolos do Arquivo)",
+        shortcut: "Alt+7",
+        keywords: "structure outline symbols functions structs",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("structure");
+          setSidebarOpen(true);
         },
       },
       {
@@ -1307,6 +1393,15 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "structure" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("structure")}
+              title="Structure (Alt+7)"
+            >
+              <ListTree size={16} />
+              <span className="rail-label">Estrut.</span>
+            </button>
+            <button
+              type="button"
               className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
               onClick={() => toggleSidePanel("debug")}
               title="Depurador (DAP)"
@@ -1422,6 +1517,18 @@ export function App() {
                   loading={todoLoading}
                   onRefresh={() => void refreshTodos()}
                   onOpenLocation={(p, l) => void openFile(p, l)}
+                />
+              )}
+
+              {leftPanel === "structure" && (
+                <StructurePanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  cursorLine={cursor.line}
+                  onJumpToLine={(line) =>
+                    setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
+                  }
+                  onRenameSymbol={(sym) => openRenameDialog(sym)}
                 />
               )}
 
@@ -1582,6 +1689,7 @@ export function App() {
                     onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
                     onToggleBreakpoint={(line) => void toggleBreakpointAtLine(activeTab.path, line)}
                     onFindUsages={(sym) => void runFindUsages(sym)}
+                    onRequestRenameSymbol={openRenameDialog}
                   />
                 </div>
                 {splitTab ? (
@@ -1632,6 +1740,7 @@ export function App() {
                       onCursorChange={() => {}}
                       onToggleBreakpoint={(line) => void toggleBreakpointAtLine(splitTab.path, line)}
                       onFindUsages={(sym) => void runFindUsages(sym)}
+                      onRequestRenameSymbol={openRenameDialog}
                     />
                   </div>
                 ) : null}
@@ -2100,6 +2209,76 @@ export function App() {
                   ))}
                 </div>
               ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {renameDialog ? (
+        <div className="palette-backdrop" onClick={() => setRenameDialog(null)}>
+          <div
+            className="rename-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Renomear Símbolo"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header git-header">
+              <span>RENOMEAR SÍMBOLO (SHIFT+F6)</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setRenameDialog(null)}
+                title="Fechar (Esc)"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="rename-body">
+              <div className="rename-meta">
+                Símbolo atual: <strong>{renameDialog.oldName}</strong>
+                {renameDialog.usagesCount !== null
+                  ? ` · ${renameDialog.usagesCount} uso(s) no workspace`
+                  : " · verificando usos..."}
+              </div>
+              <input
+                type="text"
+                autoFocus
+                className="workspace-path-input"
+                value={renameInput}
+                onChange={(e) => {
+                  setRenameInput(e.target.value);
+                  setRenameError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void confirmRenameSymbol();
+                  } else if (e.key === "Escape") {
+                    setRenameDialog(null);
+                  }
+                }}
+                placeholder="Novo nome do identificador..."
+              />
+              {renameError ? <div className="rename-error">{renameError}</div> : null}
+              <div className="rename-actions">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setRenameDialog(null)}
+                  disabled={renameBusy}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="commit-btn"
+                  onClick={() => void confirmRenameSymbol()}
+                  disabled={renameBusy || !renameInput.trim()}
+                >
+                  {renameBusy ? "Renomeando..." : "Refatorar"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
