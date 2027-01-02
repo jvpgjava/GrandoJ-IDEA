@@ -152,10 +152,7 @@ pub fn encode_dap_message(payload: &Value) -> Vec<u8> {
 
 pub fn decode_dap_messages(buffer: &mut Vec<u8>) -> Vec<Value> {
     let mut messages = Vec::new();
-    loop {
-        let Some(header_end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") else {
-            break;
-        };
+    while let Some(header_end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
         let header_str = String::from_utf8_lossy(&buffer[..header_end]);
         let content_len = header_str
             .lines()
@@ -257,11 +254,11 @@ impl LiveDapSession {
                                             .and_then(|v| v.as_i64())
                                             .or(Some(1));
                                     }
-                                } else if evt == "terminated" || evt == "exited" {
-                                    if let Ok(mut sg) = snapshot_clone.lock() {
-                                        sg.running = false;
-                                        sg.stopped = false;
-                                    }
+                                } else if (evt == "terminated" || evt == "exited")
+                                    && let Ok(mut sg) = snapshot_clone.lock()
+                                {
+                                    sg.running = false;
+                                    sg.stopped = false;
                                 }
                             }
                         }

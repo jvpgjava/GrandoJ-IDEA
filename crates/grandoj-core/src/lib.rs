@@ -164,7 +164,7 @@ pub fn read_process_rss_mb() -> Option<f64> {
         let statm = fs::read_to_string("/proc/self/statm").ok()?;
         let rss_pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
         let bytes = rss_pages.saturating_mul(4096);
-        return Some((bytes as f64) / (1024.0 * 1024.0));
+        Some((bytes as f64) / (1024.0 * 1024.0))
     }
     #[cfg(all(unix, not(target_os = "linux")))]
     {
@@ -177,7 +177,7 @@ pub fn read_process_rss_mb() -> Option<f64> {
             return None;
         }
         let kb: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
-        return Some((kb as f64) / 1024.0);
+        Some((kb as f64) / 1024.0)
     }
     #[cfg(not(unix))]
     {
@@ -236,9 +236,11 @@ mod tests {
         let dir = make_temp_dir("settings");
         let path = dir.join("settings.json");
 
-        let mut original = IdeSettings::default();
-        original.lite_mode = true;
-        original.font_size = 15;
+        let original = IdeSettings {
+            lite_mode: true,
+            font_size: 15,
+            ..Default::default()
+        };
 
         save_json_atomic(&path, &original).expect("save atomic");
         let loaded: IdeSettings = load_json_or_default(&path);

@@ -8,6 +8,8 @@ import {
   FolderTree,
   GitBranch,
   Globe,
+  Maximize2,
+  Minimize2,
   Moon,
   Play,
   Save,
@@ -93,8 +95,24 @@ export function App() {
   });
   const [breakpoints, setBreakpoints] = useState<DapBreakpoint[]>([]);
   const [memoryMb, setMemoryMb] = useState<number | null>(null);
+  const [zenMode, setZenMode] = useState(false);
   const [statusMessage, setStatusMessage] = useState("Pronto");
   const lastShiftTapRef = useRef<number>(0);
+
+  const toggleZenMode = useCallback(() => {
+    setZenMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setSidebarOpen(false);
+        setTerminalOpen(false);
+        setStatusMessage("Modo Foco / Zen ativado (Ctrl+Shift+Z para sair)");
+      } else {
+        setSidebarOpen(true);
+        setStatusMessage("Modo Foco / Zen desativado");
+      }
+      return next;
+    });
+  }, []);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
@@ -478,6 +496,9 @@ export function App() {
         event.preventDefault();
         setPaletteQuery("@");
         setPaletteOpen(true);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        toggleZenMode();
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "b") {
         event.preventDefault();
         setSidebarOpen((prev) => !prev);
@@ -533,7 +554,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [closedTabPaths, openFile, toggleSidePanel]);
+  }, [closedTabPaths, openFile, toggleSidePanel, toggleZenMode]);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -678,6 +699,14 @@ export function App() {
           >
             <Save size={14} />
             Salvar
+          </button>
+          <button
+            type="button"
+            className={`toolbar-btn ${zenMode ? "is-accent" : ""}`}
+            onClick={toggleZenMode}
+            title="Modo Foco / Zen (Ctrl+Shift+Z)"
+          >
+            {zenMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button
             type="button"
@@ -943,21 +972,49 @@ export function App() {
               })}
             </div>
             {tabs.length > 0 ? (
-              <button
-                type="button"
-                className={`icon-btn ${splitTab ? "is-split-active" : ""}`}
-                onClick={() => {
-                  if (splitTab) {
+              <div className="dock-actions">
+                {tabs.length > 1 ? (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => {
+                      if (!activeTab) return;
+                      setTabs([activeTab]);
+                      setSplitPath(null);
+                    }}
+                    title="Fechar todas as outras abas"
+                  >
+                    Fechar outras
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => {
+                    setTabs([]);
+                    setActivePath(null);
                     setSplitPath(null);
-                  } else {
-                    const other = tabs.find((t) => t.path !== activePath) ?? activeTab;
-                    if (other) setSplitPath(other.path);
-                  }
-                }}
-                title="Dividir Editor (Split)"
-              >
-                <Columns2 size={14} />
-              </button>
+                  }}
+                  title="Fechar todas as abas"
+                >
+                  Fechar todas
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${splitTab ? "is-split-active" : ""}`}
+                  onClick={() => {
+                    if (splitTab) {
+                      setSplitPath(null);
+                    } else {
+                      const other = tabs.find((t) => t.path !== activePath) ?? activeTab;
+                      if (other) setSplitPath(other.path);
+                    }
+                  }}
+                  title="Dividir Editor (Split)"
+                >
+                  <Columns2 size={14} />
+                </button>
+              </div>
             ) : null}
           </div>
 

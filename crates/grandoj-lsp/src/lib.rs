@@ -182,11 +182,7 @@ pub fn encode_lsp_message(payload: &Value) -> Vec<u8> {
 /// Decodifica mensagens LSP completas de um buffer incremental.
 pub fn decode_lsp_messages(buffer: &mut Vec<u8>) -> Vec<Value> {
     let mut messages = Vec::new();
-    loop {
-        let Some(header_end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") else {
-            break;
-        };
-
+    while let Some(header_end) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
         let header_str = String::from_utf8_lossy(&buffer[..header_end]);
         let content_len = header_str
             .lines()
@@ -696,6 +692,7 @@ fn parse_definition_response(root: &Path, resp: &Value) -> Option<LspLocation> {
 }
 
 /// Consulta `textDocument/hover` via stdio contra um comando LSP compatível.
+#[allow(clippy::too_many_arguments)]
 pub fn query_stdio_hover(
     program: &str,
     args: &[&str],

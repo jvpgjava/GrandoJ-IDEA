@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
-import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { foldGutter, foldKeymap, indentUnit } from "@codemirror/language";
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
-import { search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, GutterMarker, gutter, keymap, lineNumbers } from "@codemirror/view";
@@ -235,6 +235,10 @@ export function CodeEditor({
         ? []
         : [
             ...getLanguageExtension(path),
+            bracketMatching(),
+            indentOnInput(),
+            closeBrackets(),
+            highlightSelectionMatches(),
             foldGutter(),
             autocompletion({ override: [lspCompletionSource] }),
             lintGutter(),
