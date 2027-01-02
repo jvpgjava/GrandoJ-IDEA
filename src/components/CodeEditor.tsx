@@ -9,7 +9,7 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
+import { linter, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import {
@@ -18,9 +18,9 @@ import {
   EditorView,
   GutterMarker,
   WidgetType,
-  gutter,
   hoverTooltip,
   keymap,
+  lineNumberMarkers,
   lineNumbers,
 } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
@@ -41,13 +41,7 @@ const setBreakpointsEffect = StateEffect.define<number[]>();
 const setCodeVisionEffect = StateEffect.define<CodeVisionItem[]>();
 
 class BreakpointMarker extends GutterMarker {
-  toDOM() {
-    const dot = document.createElement("span");
-    dot.className = "cm-bp-dot";
-    dot.textContent = "●";
-    dot.title = "Breakpoint (clique ou F9 para remover)";
-    return dot;
-  }
+  elementClass = "cm-bp-active";
 }
 
 const bpMarker = new BreakpointMarker();
@@ -72,6 +66,7 @@ function buildBreakpointField(initialLines: number[]) {
       }
       return tr.docChanged ? value.map(tr.changes) : value;
     },
+    provide: (f) => lineNumberMarkers.from(f),
   });
 }
 
@@ -95,7 +90,7 @@ class CodeVisionWidget extends WidgetType {
   toDOM(): HTMLElement {
     const row = document.createElement("div");
     row.className = "cm-code-vision-row";
-    row.style.paddingLeft = `${this.item.indentSpaces}ch`;
+    row.style.paddingLeft = `calc(8px + ${this.item.indentSpaces}ch)`;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "cm-code-vision-btn";
@@ -308,21 +303,24 @@ export function CodeEditor({
       { hoverTime: 350 },
     );
 
+    const lineNumberExt = showLineNumbers
+      ? [
+          lineNumbers({
+            domEventHandlers: {
+              mousedown(view, line) {
+                const ln = view.state.doc.lineAt(line.from).number;
+                callbacksRef.current.onToggleBreakpoint?.(ln);
+                return true;
+              },
+            },
+          }),
+        ]
+      : [];
+
     const extensions = [
       bpField,
       codeVisionField,
-      gutter({
-        class: "cm-bp-gutter",
-        markers: (v) => v.state.field(bpField),
-        initialSpacer: () => bpMarker,
-        domEventHandlers: {
-          mousedown(view, line) {
-            const ln = view.state.doc.lineAt(line.from).number;
-            callbacksRef.current.onToggleBreakpoint?.(ln);
-            return true;
-          },
-        },
-      }),
+      ...lineNumberExt,
       ...(keymapProfile === "vim" ? [vim()] : []),
       history(),
       keymap.of([
@@ -400,7 +398,6 @@ export function CodeEditor({
             highlightSelectionMatches(),
             foldGutter(),
             autocompletion({ override: [lspCompletionSource] }),
-            lintGutter(),
             lspLinter,
             lspHoverTooltip,
           ]),
@@ -422,9 +419,6 @@ export function CodeEditor({
       }),
     ];
 
-    if (showLineNumbers) {
-      extensions.push(lineNumbers());
-    }
     if (wordWrap) {
       extensions.push(EditorView.lineWrapping);
     }
