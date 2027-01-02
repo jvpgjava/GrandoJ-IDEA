@@ -56,6 +56,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
   const [workspacePathInput, setWorkspacePathInput] = useState("");
+  const [recentWorkspaces, setRecentWorkspaces] = useState<string[]>([]);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -418,14 +419,16 @@ export function App() {
   const switchWorkspace = useCallback(async (targetPath: string) => {
     try {
       const ws = await ideClient.openWorkspaceDir(targetPath);
-      const [tree, git, tasks] = await Promise.all([
+      const [tree, git, tasks, recent] = await Promise.all([
         ideClient.listTree(),
         ideClient.gitStatus().catch(() => null),
         ideClient.discoverTasks().catch(() => []),
+        ideClient.listRecentWorkspaces().catch(() => []),
       ]);
       setWorkspace(ws);
       setEntries(tree);
       setDiscoveredTasks(tasks);
+      setRecentWorkspaces(recent);
       setTabs([]);
       setActivePath(null);
       setBranch(git?.is_repo && git.branch ? git.branch : "sem git");
@@ -459,6 +462,7 @@ export function App() {
             className="workspace-pill workspace-btn"
             onClick={() => {
               setWorkspacePathInput(workspace?.root_path ?? "");
+              void ideClient.listRecentWorkspaces().then(setRecentWorkspaces).catch(() => {});
               setWorkspaceModalOpen(true);
             }}
             title="Abrir outra pasta / workspace"
@@ -1154,6 +1158,22 @@ export function App() {
                   Procurar no Sistema...
                 </button>
               </div>
+              {recentWorkspaces.length > 0 ? (
+                <div className="palette-scroll">
+                  <div className="git-section-title">PROJETOS RECENTES</div>
+                  {recentWorkspaces.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className="palette-item"
+                      onClick={() => void switchWorkspace(item)}
+                    >
+                      <span>{item.split("/").filter(Boolean).pop() ?? item}</span>
+                      <span className="palette-sub">{item}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
         </div>

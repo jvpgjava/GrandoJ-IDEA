@@ -291,6 +291,7 @@ let mockSettings: IdeSettings = {
 };
 
 let mockWorkspaceTrust = true;
+const mockRecentWorkspaces: string[] = ["/workspace/GrandoJ-IDEA"];
 
 let mockGitStatus: GitStatusSummary = {
   is_repo: true,
@@ -387,12 +388,22 @@ export const ideClient = {
       return invoke<WorkspaceInfo>("open_workspace_dir", { path });
     }
     const clean = path.trim() || "/workspace/GrandoJ-IDEA";
+    if (!mockRecentWorkspaces.includes(clean)) {
+      mockRecentWorkspaces.unshift(clean);
+    }
     const name = clean.split("/").filter(Boolean).pop() ?? "workspace";
     return {
       name,
       root_path: clean,
       trust_approved: mockWorkspaceTrust,
     };
+  },
+
+  async listRecentWorkspaces(): Promise<string[]> {
+    if (isTauriRuntime()) {
+      return invoke<string[]>("list_recent_workspaces");
+    }
+    return [...mockRecentWorkspaces];
   },
 
   async pickWorkspaceFolder(): Promise<string | null> {
