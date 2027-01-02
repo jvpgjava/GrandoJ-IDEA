@@ -26,6 +26,7 @@ import {
   ideClient,
   type DapBreakpoint,
   type DiscoveredTask,
+  type DocumentSymbolItem,
   type FileEntry,
   type IdeSettings,
   type SearchMatch,
@@ -83,6 +84,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
+  const [quickSymbols, setQuickSymbols] = useState<DocumentSymbolItem[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
   const [runTrigger, setRunTrigger] = useState<{ task: DiscoveredTask; seq: number } | null>(null);
   const [diagCounts, setDiagCounts] = useState<{ errors: number; warnings: number }>({
@@ -364,15 +366,35 @@ export function App() {
 
   useEffect(() => {
     if (!paletteOpen) return;
-    if (paletteQuery.trim().startsWith(":")) {
+    const trimmed = paletteQuery.trim();
+    if (trimmed.startsWith(":")) {
       setQuickFiles([]);
+      setQuickSymbols([]);
       return;
     }
-    ideClient
-      .findFiles(paletteQuery, 12)
-      .then(setQuickFiles)
-      .catch(() => setQuickFiles([]));
-  }, [paletteOpen, paletteQuery]);
+    if (trimmed.startsWith("@")) {
+      setQuickFiles([]);
+    } else {
+      ideClient
+        .findFiles(paletteQuery, 12)
+        .then(setQuickFiles)
+        .catch(() => setQuickFiles([]));
+    }
+    if (activeTab && !settings?.lite_mode) {
+      const symFilter = trimmed.startsWith("@") ? trimmed.slice(1).toLowerCase() : trimmed.toLowerCase();
+      ideClient
+        .getDocumentOutline(activeTab.path, activeTab.content)
+        .then((list) => {
+          const filtered = symFilter
+            ? list.filter((s) => s.name.toLowerCase().includes(symFilter))
+            : list;
+          setQuickSymbols(filtered.slice(0, 12));
+        })
+        .catch(() => setQuickSymbols([]));
+    } else {
+      setQuickSymbols([]);
+    }
+  }, [paletteOpen, paletteQuery, activeTab, settings?.lite_mode]);
 
   useEffect(() => {
     if (!activeTab || settings?.lite_mode) {
@@ -452,6 +474,10 @@ export function App() {
         event.preventDefault();
         setLeftPanel("search");
         setSidebarOpen(true);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        setPaletteQuery("@");
+        setPaletteOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "b") {
         event.preventDefault();
         setSidebarOpen((prev) => !prev);
@@ -1143,7 +1169,7 @@ export function App() {
                     }
                   }
                 }}
-                placeholder="Arquivo, :linha (Ctrl+G) ou ação..."
+                placeholder="Arquivo, :linha (Ctrl+G), @símbolo (Ctrl+Shift+O) ou ação..."
               />
             </div>
             <div className="palette-scroll">
@@ -1181,6 +1207,27 @@ export function App() {
                       <span className="palette-sub">{file.path}</span>
                     </button>
                   ))}
+                  {quickSymbols.length > 0 ? (
+                    <>
+                      <div className="git-section-title">SÍMBOLOS ({quickSymbols.length})</div>
+                      {quickSymbols.map((sym, idx) => (
+                        <button
+                          key={`${sym.name}:${sym.line}:${idx}`}
+                          type="button"
+                          className="palette-item"
+                          onClick={() => {
+                            setJumpToLine((prev) => ({ line: sym.line, seq: (prev?.seq ?? 0) + 1 }));
+                            setPaletteOpen(false);
+                          }}
+                        >
+                          <span>{sym.name}</span>
+                          <span className="palette-sub">
+                            {sym.kind} · : {sym.line}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  ) : null}
                 </>
               )}
               <div className="git-section-title">AÇÕES RÁPIDAS</div>

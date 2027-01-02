@@ -64,12 +64,14 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 
 | Atalho | Ação |
 | --- | --- |
-| `Shift+Shift` / `Ctrl+K` | Search Everywhere, arquivos, ações rápidas e `:linha` |
+| `Shift+Shift` / `Ctrl+K` | Search Everywhere, arquivos, `@símbolo`, ações rápidas e `:linha` |
+| `Ctrl+Shift+O` | Ir para símbolo (`@símbolo`) no arquivo ativo |
 | `Ctrl+G` | Ir para linha no arquivo ativo |
 | `Ctrl+F` / `Ctrl+H` | Buscar e substituir no editor |
 | `Ctrl+Shift+F` | Busca global no workspace |
 | `Ctrl+B` / `Alt+1` | Ocultar/mostrar barra lateral ou alternar painel Projeto |
 | `Ctrl+Shift+T` | Reabrir última aba fechada (ou clique do meio para fechar) |
+| `F9` | Alternar breakpoint na linha atual (ou clique no gutter) |
 | `F12` | Go-to-Definition via servidor LSP conectado |
 | `Alt+F12` | Alternar dock do Terminal PTY, Tarefas e Test Runner |
 | `Ctrl+,` | Abrir Configurações (Tema, Keymap Vim/IntelliJ, Modo Lite) |
