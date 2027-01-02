@@ -37,6 +37,12 @@ pub struct GitStatusSummary {
     pub changes: Vec<GitChange>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitLineMarker {
+    pub line: u32,
+    pub kind: String,
+}
+
 fn run_git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
     let output = Command::new("git").args(args).current_dir(root).output()?;
     if !output.status.success() {
@@ -185,6 +191,104 @@ pub fn get_diff(root: &Path, relative_path: &str, staged: bool) -> Result<String
     }
 
     Ok(String::new())
+}
+
+fn parse_hunk_range(part: &str) -> Option<(u32, u32)> {
+    let clean = part.trim_start_matches(['-', '+']);
+    if let Some((start_str, count_str)) = clean.split_once(',') {
+        let start = start_str.parse::<u32>().ok()?;
+        let count = count_str.parse::<u32>().ok()?;
+        Some((start, count))
+    } else {
+        let start = clean.parse::<u32>().ok()?;
+        Some((start, 1))
+    }
+}
+
+/// Extrai marcadores por linha (`added`, `modified`, `deleted`) a partir de saída `git diff -U0`.
+pub fn parse_unified_diff_line_markers(diff: &str) -> Vec<GitLineMarker> {
+    let mut markers = Vec::new();
+    for line in diff.lines() {
+        if !line.starts_with("@@ ") {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("@@ ") else {
+            continue;
+        };
+        let Some((header, _)) = rest.split_once(" @@") else {
+            continue;
+        };
+        let mut parts = header.split_whitespace();
+        let Some(old_part) = parts.next() else {
+            continue;
+        };
+        let Some(new_part) = parts.next() else {
+            continue;
+        };
+        let Some((_, old_count)) = parse_hunk_range(old_part) else {
+            continue;
+        };
+        let Some((new_start, new_count)) = parse_hunk_range(new_part) else {
+            continue;
+        };
+
+        if old_count == 0 && new_count > 0 {
+            for offset in 0..new_count {
+                markers.push(GitLineMarker {
+                    line: new_start + offset,
+                    kind: "added".to_string(),
+                });
+            }
+        } else if old_count > 0 && new_count == 0 {
+            markers.push(GitLineMarker {
+                line: new_start.max(1),
+                kind: "deleted".to_string(),
+            });
+        } else if old_count > 0 && new_count > 0 {
+            for offset in 0..new_count {
+                markers.push(GitLineMarker {
+                    line: new_start + offset,
+                    kind: "modified".to_string(),
+                });
+            }
+        }
+    }
+    markers
+}
+
+/// Retorna marcadores de alteração Git por linha para a calha do editor (estilo OpenIDEA VCS lane).
+pub fn get_file_line_markers(root: &Path, relative_path: &str) -> Result<Vec<GitLineMarker>, CoreError> {
+    let resolved = resolve_workspace_path(root, relative_path)?;
+    let status = get_status(root)?;
+    if !status.is_repo {
+        return Ok(Vec::new());
+    }
+    let rel_norm = relative_path.replace('\\', "/");
+    if status.changes.iter().any(|c| c.path == rel_norm && c.untracked) && resolved.is_file() {
+        let count = std::fs::read_to_string(&resolved)
+            .map(|c| c.lines().count().min(2000))
+            .unwrap_or(0);
+        return Ok((1..=count as u32)
+            .map(|line| GitLineMarker {
+                line,
+                kind: "added".to_string(),
+            })
+            .collect());
+    }
+
+    let has_head = Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD"])
+        .current_dir(root)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+
+    let diff = if has_head {
+        run_git(root, &["diff", "-U0", "HEAD", "--", &rel_norm])?
+    } else {
+        run_git(root, &["diff", "-U0", "--", &rel_norm])?
+    };
+    Ok(parse_unified_diff_line_markers(&diff))
 }
 
 /// Adiciona um arquivo à staging area.
@@ -446,6 +550,39 @@ mod tests {
 
         discard_file(&dir, "hello.txt").expect("discard");
         assert_eq!(get_status(&dir).expect("after discard").changes.len(), 0);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_diff_hunks_and_extracts_vcs_gutter_markers() {
+        let parsed = parse_unified_diff_line_markers(
+            "@@ -1,0 +2,2 @@\n+a\n+b\n@@ -5 +7 @@\n-old\n+new\n@@ -9,2 +10,0 @@\n-gone\n",
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                GitLineMarker { line: 2, kind: "added".to_string() },
+                GitLineMarker { line: 3, kind: "added".to_string() },
+                GitLineMarker { line: 7, kind: "modified".to_string() },
+                GitLineMarker { line: 10, kind: "deleted".to_string() },
+            ]
+        );
+
+        let dir = make_temp_repo("markers");
+        fs::write(dir.join("main.rs"), "fn a() {}\nfn b() {}\nfn c() {}\n").expect("write");
+        stage_file(&dir, "main.rs").expect("stage");
+        commit(&dir, "init").expect("commit");
+
+        fs::write(
+            dir.join("main.rs"),
+            "fn a() {}\nfn b_updated() {}\nfn c() {}\nfn d_added() {}\n",
+        )
+        .expect("modify");
+
+        let markers = get_file_line_markers(&dir, "main.rs").expect("markers");
+        assert!(markers.contains(&GitLineMarker { line: 2, kind: "modified".to_string() }));
+        assert!(markers.contains(&GitLineMarker { line: 4, kind: "added".to_string() }));
 
         let _ = fs::remove_dir_all(&dir);
     }

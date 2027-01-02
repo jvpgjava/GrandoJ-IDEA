@@ -5,7 +5,7 @@ use grandoj_core::{
 };
 use grandoj_dap::{DapAdapterStatus, DapBreakpoint, DapLaunchConfig, DapSessionManager, DapSnapshot};
 use grandoj_db::{DbQueryResult, DbTableInfo};
-use grandoj_git::{GitBranch, GitCommitEntry, GitStatusSummary};
+use grandoj_git::{GitBranch, GitCommitEntry, GitLineMarker, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
 use grandoj_lsp::{
     DiagnosticItem, DocumentSymbolItem, LspCompletionItem, LspHoverResult, LspLocation,
@@ -249,6 +249,12 @@ fn git_status(state: State<'_, AppState>) -> Result<GitStatusSummary, String> {
 fn git_diff(path: String, staged: bool, state: State<'_, AppState>) -> Result<String, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_git::get_diff(&root, &path, staged).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn git_file_line_markers(path: String, state: State<'_, AppState>) -> Result<Vec<GitLineMarker>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::get_file_line_markers(&root, &path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -747,6 +753,7 @@ pub fn run() {
             scan_workspace_todos,
             git_status,
             git_diff,
+            git_file_line_markers,
             git_stage,
             git_unstage,
             git_commit,

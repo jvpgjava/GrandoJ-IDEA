@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Braces,
   Bug,
   ChevronDown,
@@ -32,6 +33,7 @@ import {
   type DiscoveredTask,
   type DocumentSymbolItem,
   type FileEntry,
+  type GitLineMarker,
   type IdeSettings,
   type IdeTheme,
   type SearchMatch,
@@ -48,6 +50,7 @@ import { FindUsagesPanel } from "./components/FindUsagesPanel";
 import { GitPanel } from "./components/GitPanel";
 import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
+import { type FileDiagnosticsGroup } from "./components/ProblemsPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { TerminalDock } from "./components/TerminalPanel";
 import { TodoPanel } from "./components/TodoPanel";
@@ -59,6 +62,7 @@ import {
   type PaletteQuickAction,
 } from "./utils/commandPalette";
 import { detectLanguageLabel } from "./utils/languages";
+import { computeLineDiffMarkers, mergeLineMarkers } from "./utils/vcsGutter";
 
 interface OpenTab {
   path: string;
@@ -104,6 +108,7 @@ export function App() {
   });
   const [closedTabPaths, setClosedTabPaths] = useState<string[]>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [bottomDockView, setBottomDockView] = useState<"terminal" | "problems">("terminal");
   const [branch, setBranch] = useState<string>("main");
   const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
   const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
@@ -121,6 +126,8 @@ export function App() {
   const [quickSymbols, setQuickSymbols] = useState<DocumentSymbolItem[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
   const [runTrigger, setRunTrigger] = useState<{ task: DiscoveredTask; seq: number } | null>(null);
+  const [problemsGroups, setProblemsGroups] = useState<FileDiagnosticsGroup[]>([]);
+  const [vcsMarkersByPath, setVcsMarkersByPath] = useState<Record<string, GitLineMarker[]>>({});
   const [diagCounts, setDiagCounts] = useState<{ errors: number; warnings: number }>({
     errors: 0,
     warnings: 0,
@@ -519,27 +526,59 @@ export function App() {
   }, [paletteOpen, paletteQuery, activeTab, settings?.lite_mode]);
 
   useEffect(() => {
-    if (!activeTab || settings?.lite_mode) {
+    if (tabs.length === 0 || settings?.lite_mode) {
+      setProblemsGroups([]);
       setDiagCounts({ errors: 0, warnings: 0 });
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void ideClient
-        .getFileDiagnostics(activeTab.path, activeTab.content)
-        .then((items) => {
-          if (cancelled) return;
-          const errors = items.filter((d) => d.severity === "error").length;
-          const warnings = items.filter((d) => d.severity === "warning").length;
-          setDiagCounts({ errors, warnings });
-        })
-        .catch(() => {});
-    }, 500);
+      void Promise.all(
+        tabs.map(async (tab) => {
+          const items = await ideClient
+            .getFileDiagnostics(tab.path, tab.content)
+            .catch(() => []);
+          return { path: tab.path, items };
+        }),
+      ).then((groups) => {
+        if (cancelled) return;
+        setProblemsGroups(groups);
+        let errors = 0;
+        let warnings = 0;
+        for (const g of groups) {
+          for (const d of g.items) {
+            if (d.severity === "error") errors++;
+            else if (d.severity === "warning") warnings++;
+          }
+        }
+        setDiagCounts({ errors, warnings });
+      });
+    }, 450);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeTab?.path, activeTab?.content, settings?.lite_mode]);
+  }, [tabs, settings?.lite_mode]);
+
+  useEffect(() => {
+    if (!activeTab) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void ideClient
+        .gitLineMarkers(activeTab.path)
+        .then((diskMarkers) => {
+          if (cancelled) return;
+          const unsaved = computeLineDiffMarkers(activeTab.savedContent, activeTab.content);
+          const merged = mergeLineMarkers(diskMarkers, unsaved);
+          setVcsMarkersByPath((prev) => ({ ...prev, [activeTab.path]: merged }));
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab?.path, activeTab?.content, activeTab?.savedContent]);
 
   useEffect(() => {
     let active = true;
@@ -613,6 +652,15 @@ export function App() {
         event.preventDefault();
         setZenMode(false);
         toggleSidePanel("project");
+      } else if (event.altKey && event.key === "6") {
+        event.preventDefault();
+        setZenMode(false);
+        if (terminalOpen && bottomDockView === "problems") {
+          setTerminalOpen(false);
+        } else {
+          setBottomDockView("problems");
+          setTerminalOpen(true);
+        }
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g") {
         event.preventDefault();
         setPaletteQuery(":");
@@ -660,7 +708,12 @@ export function App() {
       } else if (event.altKey && event.key === "F12") {
         event.preventDefault();
         setZenMode(false);
-        setTerminalOpen((prev) => !prev);
+        if (terminalOpen && bottomDockView === "terminal") {
+          setTerminalOpen(false);
+        } else {
+          setBottomDockView("terminal");
+          setTerminalOpen(true);
+        }
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
         setSettingsOpen(false);
@@ -687,7 +740,18 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [activePath, closedTabPaths, closeTab, openFile, splitPath, tabs, toggleSidePanel, toggleZenMode]);
+  }, [
+    activePath,
+    bottomDockView,
+    closedTabPaths,
+    closeTab,
+    openFile,
+    splitPath,
+    tabs,
+    terminalOpen,
+    toggleSidePanel,
+    toggleZenMode,
+  ]);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -760,6 +824,7 @@ export function App() {
   const runPrimaryTask = useCallback(() => {
     const primary = discoveredTasks[0];
     setZenMode(false);
+    setBottomDockView("terminal");
     setTerminalOpen(true);
     if (primary) {
       setRunTrigger((prev) => ({ task: primary, seq: (prev?.seq ?? 0) + 1 }));
@@ -783,7 +848,19 @@ export function App() {
         keywords: "terminal console test runner tasks",
         run: () => {
           setZenMode(false);
+          setBottomDockView("terminal");
           setTerminalOpen((p) => !p);
+        },
+      },
+      {
+        id: "toggle-problems",
+        label: "Abrir Painel Problemas",
+        shortcut: "Alt+6",
+        keywords: "problems diagnostics errors warnings lint",
+        run: () => {
+          setZenMode(false);
+          setBottomDockView("problems");
+          setTerminalOpen(true);
         },
       },
       {
@@ -1240,12 +1317,35 @@ export function App() {
             <div className="rail-separator" role="separator" />
             <button
               type="button"
-              className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
-              onClick={() => setTerminalOpen((prev) => !prev)}
+              className={`rail-btn ${terminalOpen && bottomDockView === "terminal" ? "is-active" : ""}`}
+              onClick={() => {
+                if (terminalOpen && bottomDockView === "terminal") {
+                  setTerminalOpen(false);
+                } else {
+                  setBottomDockView("terminal");
+                  setTerminalOpen(true);
+                }
+              }}
               title="Terminal e Tarefas (Alt+F12)"
             >
               <Terminal size={16} />
               <span className="rail-label">Terminal</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${terminalOpen && bottomDockView === "problems" ? "is-active" : ""}`}
+              onClick={() => {
+                if (terminalOpen && bottomDockView === "problems") {
+                  setTerminalOpen(false);
+                } else {
+                  setBottomDockView("problems");
+                  setTerminalOpen(true);
+                }
+              }}
+              title="Problemas e Diagnósticos (Alt+6)"
+            >
+              <AlertTriangle size={16} />
+              <span className="rail-label">Alertas</span>
             </button>
           </aside>
         ) : null}
@@ -1468,6 +1568,7 @@ export function App() {
                     breakpoints={breakpoints
                       .filter((bp) => bp.path === activeTab.path)
                       .map((bp) => bp.line)}
+                    vcsMarkers={vcsMarkersByPath[activeTab.path]}
                     jumpToLine={jumpToLine}
                     onChange={(nextValue) => {
                       setTabs((prev) =>
@@ -1519,6 +1620,7 @@ export function App() {
                       breakpoints={breakpoints
                         .filter((bp) => bp.path === splitTab.path)
                         .map((bp) => bp.line)}
+                      vcsMarkers={vcsMarkersByPath[splitTab.path]}
                       onChange={(nextValue) => {
                         setTabs((prev) =>
                           prev.map((tab) =>
@@ -1611,6 +1713,10 @@ export function App() {
               />
               <TerminalDock
                 height={dockHeight}
+                dockView={bottomDockView}
+                onDockViewChange={setBottomDockView}
+                problems={problemsGroups}
+                onJumpToProblem={(targetPath, line) => void openFile(targetPath, line)}
                 externalRunTrigger={runTrigger}
                 onClose={() => setTerminalOpen(false)}
                 onStatusMessage={setStatusMessage}
@@ -1739,10 +1845,10 @@ export function App() {
               className={`status-btn status-diag ${diagCounts.errors > 0 ? "has-errors" : ""}`}
               onClick={() => {
                 setZenMode(false);
-                setRightPanel("lsp");
-                setRightSidebarOpen(true);
+                setBottomDockView("problems");
+                setTerminalOpen(true);
               }}
-              title="Abrir painel Estrutura & LSP / Diagnósticos"
+              title="Abrir painel Problemas (Alt+6)"
             >
               {diagCounts.errors} err · {diagCounts.warnings} warn
             </button>
