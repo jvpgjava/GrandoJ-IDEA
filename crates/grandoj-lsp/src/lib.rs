@@ -57,6 +57,25 @@ pub struct LspLocation {
     pub col: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LspInlayHint {
+    pub line: usize,
+    pub col: usize,
+    pub label: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LspCodeAction {
+    pub title: String,
+    pub kind: Option<String>,
+    pub edit_text: Option<String>,
+    pub start_line: Option<usize>,
+    pub start_col: Option<usize>,
+    pub end_line: Option<usize>,
+    pub end_col: Option<usize>,
+}
+
 struct ServerSpec {
     id: &'static str,
     language: &'static str,
@@ -225,7 +244,15 @@ pub fn build_initialize_request(id: i64, root_uri: &str) -> Value {
                     "hover": { "contentFormat": ["markdown", "plaintext"] },
                     "completion": { "completionItem": { "snippetSupport": false } },
                     "definition": { "linkSupport": false },
-                    "publishDiagnostics": { "relatedInformation": true }
+                    "publishDiagnostics": { "relatedInformation": true },
+                    "inlayHint": { "dynamicRegistration": false },
+                    "codeAction": {
+                        "codeActionLiteralSupport": {
+                            "codeActionKind": {
+                                "valueSet": ["quickfix", "refactor", "source"]
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -472,6 +499,61 @@ impl LiveLspClient {
         parse_definition_response(&self.root, &resp)
     }
 
+    fn inlay_hints(
+        &self,
+        relative_path: &str,
+        start_line_zero: u32,
+        end_line_zero: u32,
+    ) -> Vec<LspInlayHint> {
+        let uri = path_to_uri(&self.root.join(relative_path));
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/inlayHint",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": start_line_zero, "character": 0 },
+                    "end": { "line": end_line_zero, "character": 250 }
+                }
+            }
+        });
+        let Ok(resp) = self.request_raw(req, Duration::from_secs(2)) else {
+            return Vec::new();
+        };
+        parse_inlay_hints_response(&resp)
+    }
+
+    fn code_actions(
+        &self,
+        relative_path: &str,
+        line_zero: u32,
+        col_zero: u32,
+    ) -> Vec<LspCodeAction> {
+        let uri = path_to_uri(&self.root.join(relative_path));
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": line_zero, "character": col_zero },
+                    "end": { "line": line_zero, "character": col_zero }
+                },
+                "context": {
+                    "diagnostics": []
+                }
+            }
+        });
+        let Ok(resp) = self.request_raw(req, Duration::from_secs(2)) else {
+            return Vec::new();
+        };
+        parse_code_actions_response(&uri, &resp)
+    }
+
     fn shutdown(&self) {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let _ = self.request_raw(
@@ -560,6 +642,56 @@ impl LspSessionManager {
         let client = self.get_or_start_with_spec(root, cmd, args).ok()?;
         let _ = client.sync_document(relative_path, lang_id, content);
         client.goto_definition(
+            relative_path,
+            line_one_based.saturating_sub(1),
+            col_one_based.saturating_sub(1),
+        )
+    }
+
+    pub fn inlay_hints(
+        &self,
+        root: &Path,
+        relative_path: &str,
+        content: &str,
+        start_line_one_based: u32,
+        end_line_one_based: u32,
+    ) -> Vec<LspInlayHint> {
+        let Some((cmd, args, lang_id)) = find_server_for_path(relative_path) else {
+            return Vec::new();
+        };
+        if !binary_exists_in_path(cmd) {
+            return Vec::new();
+        }
+        let Ok(client) = self.get_or_start_with_spec(root, cmd, args) else {
+            return Vec::new();
+        };
+        let _ = client.sync_document(relative_path, lang_id, content);
+        client.inlay_hints(
+            relative_path,
+            start_line_one_based.saturating_sub(1),
+            end_line_one_based.saturating_sub(1),
+        )
+    }
+
+    pub fn code_actions(
+        &self,
+        root: &Path,
+        relative_path: &str,
+        content: &str,
+        line_one_based: u32,
+        col_one_based: u32,
+    ) -> Vec<LspCodeAction> {
+        let Some((cmd, args, lang_id)) = find_server_for_path(relative_path) else {
+            return Vec::new();
+        };
+        if !binary_exists_in_path(cmd) {
+            return Vec::new();
+        }
+        let Ok(client) = self.get_or_start_with_spec(root, cmd, args) else {
+            return Vec::new();
+        };
+        let _ = client.sync_document(relative_path, lang_id, content);
+        client.code_actions(
             relative_path,
             line_one_based.saturating_sub(1),
             col_one_based.saturating_sub(1),
@@ -689,6 +821,113 @@ fn parse_definition_response(root: &Path, resp: &Value) -> Option<LspLocation> {
         line,
         col,
     })
+}
+
+fn parse_inlay_hints_response(resp: &Value) -> Vec<LspInlayHint> {
+    let Some(arr) = resp.get("result").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .take(120)
+        .filter_map(|item| {
+            let pos = item.get("position")?;
+            let line = pos.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+            let col = pos.get("character").and_then(|v| v.as_u64()).unwrap_or(0) as usize + 1;
+            let label = match item.get("label") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Array(parts)) => parts
+                    .iter()
+                    .filter_map(|p| p.get("value").and_then(|v| v.as_str()))
+                    .collect::<String>(),
+                _ => return None,
+            };
+            if label.trim().is_empty() {
+                return None;
+            }
+            let kind = match item.get("kind").and_then(|k| k.as_u64()) {
+                Some(1) => "type",
+                Some(2) => "parameter",
+                _ => "other",
+            }
+            .to_string();
+            Some(LspInlayHint {
+                line,
+                col,
+                label,
+                kind,
+            })
+        })
+        .collect()
+}
+
+fn parse_code_actions_response(doc_uri: &str, resp: &Value) -> Vec<LspCodeAction> {
+    let Some(arr) = resp.get("result").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .take(25)
+        .filter_map(|item| {
+            let title = item.get("title").and_then(|v| v.as_str())?.to_string();
+            let kind = item
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string);
+            let mut edit_text = None;
+            let mut start_line = None;
+            let mut start_col = None;
+            let mut end_line = None;
+            let mut end_col = None;
+
+            if let Some(changes) = item
+                .get("edit")
+                .and_then(|e| e.get("changes"))
+                .and_then(|c| c.as_object())
+            {
+                let edits = changes
+                    .get(doc_uri)
+                    .or_else(|| changes.values().next())
+                    .and_then(|v| v.as_array());
+                if let Some(first) = edits.and_then(|list| list.first()) {
+                    edit_text = first
+                        .get("newText")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string);
+                    if let Some(range) = first.get("range") {
+                        start_line = range
+                            .get("start")
+                            .and_then(|s| s.get("line"))
+                            .and_then(|v| v.as_u64())
+                            .map(|v| v as usize + 1);
+                        start_col = range
+                            .get("start")
+                            .and_then(|s| s.get("character"))
+                            .and_then(|v| v.as_u64())
+                            .map(|v| v as usize + 1);
+                        end_line = range
+                            .get("end")
+                            .and_then(|s| s.get("line"))
+                            .and_then(|v| v.as_u64())
+                            .map(|v| v as usize + 1);
+                        end_col = range
+                            .get("end")
+                            .and_then(|s| s.get("character"))
+                            .and_then(|v| v.as_u64())
+                            .map(|v| v as usize + 1);
+                    }
+                }
+            }
+
+            Some(LspCodeAction {
+                title,
+                kind,
+                edit_text,
+                start_line,
+                start_col,
+                end_line,
+                end_col,
+            })
+        })
+        .collect()
 }
 
 /// Consulta `textDocument/hover` via stdio contra um comando LSP compatível.
@@ -1079,6 +1318,11 @@ while True:
             send({"jsonrpc": "2.0", "id": msg["id"], "result": [{"label": "println!", "kind": 3, "detail": "macro"}]})
         elif m == "textDocument/definition":
             send({"jsonrpc": "2.0", "id": msg["id"], "result": {"uri": msg["params"]["textDocument"]["uri"], "range": {"start": {"line": 4, "character": 2}}}})
+        elif m == "textDocument/inlayHint":
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": [{"position": {"line": 0, "character": 9}, "label": ": i32", "kind": 1}]})
+        elif m == "textDocument/codeAction":
+            uri = msg["params"]["textDocument"]["uri"]
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": [{"title": "Remover variável não usada", "kind": "quickfix", "edit": {"changes": {uri: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}, "newText": "// unused"}]}}}]})
         elif m == "shutdown":
             send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
             sys.exit(0)
@@ -1098,6 +1342,16 @@ while True:
         assert_eq!(def.path, "src/main.rs");
         assert_eq!(def.line, 5);
         assert_eq!(def.col, 3);
+
+        let hints = client.inlay_hints("src/main.rs", 0, 10);
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0].label, ": i32");
+        assert_eq!(hints[0].kind, "type");
+
+        let actions = client.code_actions("src/main.rs", 0, 1);
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].title, "Remover variável não usada");
+        assert_eq!(actions[0].edit_text.as_deref(), Some("// unused"));
 
         let dguard = client.diagnostics.lock().expect("diag");
         assert_eq!(dguard.get("src/main.rs").map(|v| v.len()), Some(1));

@@ -78,6 +78,7 @@ import {
 import { FileTypeIcon, projectAvatarStyle, projectInitials } from "./utils/fileIcons";
 import { detectLanguageLabel } from "./utils/languages";
 import { isValidIdentifier, replaceWholeWordInText } from "./utils/renameSymbol";
+import type { TestGutterTarget } from "./utils/testGutter";
 import { computeLineDiffMarkers, mergeLineMarkers } from "./utils/vcsGutter";
 
 interface OpenTab {
@@ -1125,6 +1126,68 @@ export function App() {
     }
   }, [discoveredTasks, launchConfigs, selectedRunConfigId]);
 
+  const diagnosticsByPath = useMemo(() => {
+    const map: Record<string, DiagnosticItem[]> = {};
+    for (const group of problemsGroups) {
+      map[group.path] = group.items;
+    }
+    return map;
+  }, [problemsGroups]);
+
+  const runGutterTarget = useCallback((filePath: string, target: TestGutterTarget) => {
+    const lower = filePath.toLowerCase();
+    let task: DiscoveredTask = {
+      id: `gutter-${target.kind}-${target.line}`,
+      label: `${target.kind === "main" ? "Executar" : "Testar"} ${target.name}`,
+      program: "cargo",
+      args: target.kind === "main" ? ["run"] : ["test", target.name],
+      source: "gutter",
+    };
+
+    if (/\.(ts|tsx|js|jsx|mts|cts)$/.test(lower)) {
+      task = {
+        ...task,
+        program: "npx",
+        args: ["vitest", "run", "-t", target.name],
+      };
+    } else if (lower.endsWith(".py")) {
+      task = {
+        ...task,
+        program: target.kind === "main" ? "python3" : "pytest",
+        args: target.kind === "main" ? [filePath] : ["-k", target.name],
+      };
+    } else if (lower.endsWith(".go")) {
+      task = {
+        ...task,
+        program: "go",
+        args:
+          target.kind === "main"
+            ? ["run", "."]
+            : ["test", "-run", `^${target.name}$`, "./..."],
+      };
+    } else if (lower.endsWith(".java") || lower.endsWith(".kt")) {
+      task = {
+        ...task,
+        program: "mvn",
+        args: ["test", `-Dtest=*#${target.name}`],
+      };
+    }
+
+    setZenMode(false);
+    setBottomDockView("terminal");
+    setTerminalOpen(true);
+    setRunTrigger((prev) => ({ task, seq: (prev?.seq ?? 0) + 1 }));
+    setStatusMessage(`Executando ${task.program} ${task.args.join(" ")}`);
+  }, []);
+
+  const askAiFromIntention = useCallback((prompt: string) => {
+    setZenMode(false);
+    setRightPanel("ai");
+    setRightSidebarOpen(true);
+    const kind = prompt.startsWith("Corrija") ? "explain_error" : "explain";
+    setAiExternalAction((prev) => ({ kind, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
   const paletteQuickActions = useMemo<PaletteQuickAction[]>(() => {
     const actions: PaletteQuickAction[] = [
       {
@@ -2015,6 +2078,7 @@ export function App() {
                     fontSize={settings?.font_size ?? 13}
                     tabSize={settings?.tab_size ?? 4}
                     showLineNumbers={settings?.show_line_numbers ?? true}
+                    showInlayHints={settings?.show_inlay_hints ?? true}
                     wordWrap={settings?.word_wrap ?? false}
                     liteMode={settings?.lite_mode ?? false}
                     breakpoints={breakpoints
@@ -2024,6 +2088,7 @@ export function App() {
                       .filter((bm) => bm.path === activeTab.path)
                       .map((bm) => bm.line)}
                     vcsMarkers={vcsMarkersByPath[activeTab.path]}
+                    diagnostics={diagnosticsByPath[activeTab.path]}
                     jumpToLine={jumpToLine}
                     onChange={(nextValue) => {
                       setTabs((prev) =>
@@ -2042,6 +2107,8 @@ export function App() {
                     }
                     onFindUsages={(sym) => void runFindUsages(sym)}
                     onRequestRenameSymbol={openRenameDialog}
+                    onRunTestAtLine={(target) => runGutterTarget(activeTab.path, target)}
+                    onAskAiPrompt={askAiFromIntention}
                   />
                 </div>
                 {splitTab ? (
@@ -2075,6 +2142,7 @@ export function App() {
                       fontSize={settings?.font_size ?? 13}
                       tabSize={settings?.tab_size ?? 4}
                       showLineNumbers={settings?.show_line_numbers ?? true}
+                      showInlayHints={settings?.show_inlay_hints ?? true}
                       wordWrap={settings?.word_wrap ?? false}
                       liteMode={settings?.lite_mode ?? false}
                       breakpoints={breakpoints
@@ -2084,6 +2152,7 @@ export function App() {
                         .filter((bm) => bm.path === splitTab.path)
                         .map((bm) => bm.line)}
                       vcsMarkers={vcsMarkersByPath[splitTab.path]}
+                      diagnostics={diagnosticsByPath[splitTab.path]}
                       onChange={(nextValue) => {
                         setTabs((prev) =>
                           prev.map((tab) =>
@@ -2099,6 +2168,8 @@ export function App() {
                       }
                       onFindUsages={(sym) => void runFindUsages(sym)}
                       onRequestRenameSymbol={openRenameDialog}
+                      onRunTestAtLine={(target) => runGutterTarget(splitTab.path, target)}
+                      onAskAiPrompt={askAiFromIntention}
                     />
                   </div>
                 ) : null}
