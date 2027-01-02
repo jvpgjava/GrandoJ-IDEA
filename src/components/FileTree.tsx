@@ -1,6 +1,8 @@
 import {
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FileCode2,
   FilePlus2,
   Folder,
@@ -9,7 +11,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FileEntry } from "../bridge/ideClient";
 
 interface FileTreeProps {
@@ -23,6 +25,23 @@ interface FileTreeProps {
   onDeletePath: (path: string) => Promise<void>;
 }
 
+function fileBadge(name: string): { label: string; tone: string } | null {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".rs")) return { label: "RS", tone: "rust" };
+  if (lower.endsWith(".tsx") || lower.endsWith(".ts")) return { label: "TS", tone: "ts" };
+  if (lower.endsWith(".jsx") || lower.endsWith(".js")) return { label: "JS", tone: "js" };
+  if (lower.endsWith(".py")) return { label: "PY", tone: "py" };
+  if (lower.endsWith(".java")) return { label: "JV", tone: "java" };
+  if (lower.endsWith(".go")) return { label: "GO", tone: "go" };
+  if (lower.endsWith(".sql") || lower.endsWith(".sqlite")) return { label: "SQL", tone: "sql" };
+  if (lower.endsWith(".http")) return { label: "HTTP", tone: "http" };
+  if (lower.endsWith(".json") || lower.endsWith(".toml") || lower.endsWith(".yaml") || lower.endsWith(".yml")) {
+    return { label: "CFG", tone: "cfg" };
+  }
+  if (lower.endsWith(".md")) return { label: "MD", tone: "md" };
+  return null;
+}
+
 export function FileTree({
   entries,
   activePath,
@@ -34,10 +53,16 @@ export function FileTree({
   onDeletePath,
 }: FileTreeProps) {
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
+  const [filterText, setFilterText] = useState("");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [inlineAction, setInlineAction] = useState<"new_file" | "new_dir" | "rename" | null>(null);
   const [inlineInput, setInlineInput] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  const allDirPaths = useMemo(
+    () => entries.filter((e) => e.is_dir).map((e) => e.path),
+    [entries],
+  );
 
   const toggleDir = (path: string) => {
     setSelectedPath(path);
@@ -52,7 +77,25 @@ export function FileTree({
     });
   };
 
+  const normalizedFilter = filterText.trim().toLowerCase();
+
+  const visibleEntries = useMemo(() => {
+    if (!normalizedFilter) return entries;
+    const matchedFiles = entries.filter((e) => e.path.toLowerCase().includes(normalizedFilter));
+    const allowedDirs = new Set<string>();
+    for (const item of matchedFiles) {
+      const parts = item.path.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        allowedDirs.add(parts.slice(0, i).join("/"));
+      }
+    }
+    return entries.filter(
+      (e) => e.path.toLowerCase().includes(normalizedFilter) || (e.is_dir && allowedDirs.has(e.path)),
+    );
+  }, [entries, normalizedFilter]);
+
   const isHiddenByParent = (path: string): boolean => {
+    if (normalizedFilter) return false;
     for (const dir of collapsedDirs) {
       if (path.startsWith(`${dir}/`)) {
         return true;
@@ -99,6 +142,8 @@ export function FileTree({
     setInlineInput("");
   };
 
+  const allCollapsed = allDirPaths.length > 0 && collapsedDirs.size >= allDirPaths.length;
+
   return (
     <div className="file-tree-wrapper">
       <div className="tree-actions-bar">
@@ -136,6 +181,24 @@ export function FileTree({
         >
           <Trash2 size={13} />
         </button>
+        <button
+          type="button"
+          className="icon-btn tree-collapse-btn"
+          onClick={() => setCollapsedDirs(allCollapsed ? new Set() : new Set(allDirPaths))}
+          title={allCollapsed ? "Expandir todas as pastas" : "Recolher todas as pastas"}
+        >
+          {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+        </button>
+      </div>
+
+      <div className="tree-filter-box">
+        <input
+          type="text"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="Filtrar na árvore..."
+          aria-label="Filtrar arquivos na árvore"
+        />
       </div>
 
       {inlineAction ? (
@@ -186,11 +249,12 @@ export function FileTree({
       ) : null}
 
       <div className="file-tree" role="tree" aria-label="Explorador de arquivos">
-        {entries.map((entry) => {
+        {visibleEntries.map((entry) => {
           if (isHiddenByParent(entry.path)) return null;
           const isCollapsed = collapsedDirs.has(entry.path);
           const isActive = entry.path === activePath || entry.path === selectedPath;
           const isDirty = dirtyPaths.has(entry.path);
+          const badge = entry.is_dir ? null : fileBadge(entry.name);
 
           return (
             <button
@@ -223,6 +287,8 @@ export function FileTree({
                   ) : (
                     <FolderOpen size={14} />
                   )
+                ) : badge ? (
+                  <span className={`file-ext-badge is-${badge.tone}`}>{badge.label}</span>
                 ) : (
                   <FileCode2 size={14} />
                 )}

@@ -24,12 +24,14 @@ interface TerminalSession {
 }
 
 interface TerminalDockProps {
+  height?: number;
   externalRunTrigger?: { task: DiscoveredTask; seq: number } | null;
   onClose: () => void;
   onStatusMessage: (msg: string) => void;
 }
 
 export function TerminalDock({
+  height,
   externalRunTrigger,
   onClose,
   onStatusMessage,
@@ -231,7 +233,11 @@ export function TerminalDock({
   };
 
   return (
-    <section className="bottom-dock" aria-label="Terminal e Tarefas">
+    <section
+      className="bottom-dock"
+      style={height ? { height: `${height}px` } : undefined}
+      aria-label="Terminal e Tarefas"
+    >
       <div className="dock-header">
         <div className="dock-tabs">
           {sessions.map((s) => (
