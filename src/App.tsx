@@ -24,6 +24,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ideClient,
+  type DapBreakpoint,
   type DiscoveredTask,
   type FileEntry,
   type IdeSettings,
@@ -88,6 +89,8 @@ export function App() {
     errors: 0,
     warnings: 0,
   });
+  const [breakpoints, setBreakpoints] = useState<DapBreakpoint[]>([]);
+  const [memoryMb, setMemoryMb] = useState<number | null>(null);
   const [statusMessage, setStatusMessage] = useState("Pronto");
   const lastShiftTapRef = useRef<number>(0);
 
@@ -393,6 +396,40 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [activeTab?.path, activeTab?.content, settings?.lite_mode]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshMem = () => {
+      void ideClient
+        .getMemoryUsageMb()
+        .then((mb) => {
+          if (active) setMemoryMb(mb);
+        })
+        .catch(() => {});
+    };
+    refreshMem();
+    void ideClient
+      .dapListBreakpoints()
+      .then((list) => {
+        if (active) setBreakpoints(list);
+      })
+      .catch(() => {});
+    const timer = window.setInterval(refreshMem, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const toggleBreakpointAtLine = useCallback(async (targetPath: string, line: number) => {
+    try {
+      const updated = await ideClient.dapToggleBreakpoint(targetPath, line);
+      setBreakpoints(updated);
+      setStatusMessage(`Breakpoint alternado em ${targetPath}:${line}`);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     if (!settings?.auto_save || !activeTab || activeTab.content === activeTab.savedContent) {
@@ -804,6 +841,8 @@ export function App() {
                 <DebugPanel
                   activePath={activeTab?.path ?? null}
                   cursorLine={cursor.line}
+                  externalBreakpoints={breakpoints}
+                  onBreakpointsUpdated={setBreakpoints}
                   onOpenFileLine={(p, l) => void openFile(p, l)}
                   onStatusMessage={setStatusMessage}
                 />
@@ -918,6 +957,9 @@ export function App() {
                     showLineNumbers={settings?.show_line_numbers ?? true}
                     wordWrap={settings?.word_wrap ?? false}
                     liteMode={settings?.lite_mode ?? false}
+                    breakpoints={breakpoints
+                      .filter((bp) => bp.path === activeTab.path)
+                      .map((bp) => bp.line)}
                     jumpToLine={jumpToLine}
                     onChange={(nextValue) => {
                       setTabs((prev) =>
@@ -929,6 +971,7 @@ export function App() {
                     onSave={saveActiveFile}
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
+                    onToggleBreakpoint={(line) => void toggleBreakpointAtLine(activeTab.path, line)}
                   />
                 </div>
                 {splitTab ? (
@@ -964,6 +1007,9 @@ export function App() {
                       showLineNumbers={settings?.show_line_numbers ?? true}
                       wordWrap={settings?.word_wrap ?? false}
                       liteMode={settings?.lite_mode ?? false}
+                      breakpoints={breakpoints
+                        .filter((bp) => bp.path === splitTab.path)
+                        .map((bp) => bp.line)}
                       onChange={(nextValue) => {
                         setTabs((prev) =>
                           prev.map((tab) =>
@@ -973,6 +1019,7 @@ export function App() {
                       }}
                       onSave={saveActiveFile}
                       onCursorChange={() => {}}
+                      onToggleBreakpoint={(line) => void toggleBreakpointAtLine(splitTab.path, line)}
                     />
                   </div>
                 ) : null}
@@ -1056,6 +1103,16 @@ export function App() {
             </>
           ) : null}
           <span>UTF-8</span>
+          {memoryMb !== null ? (
+            <button
+              type="button"
+              className="status-btn"
+              onClick={() => void toggleLiteMode()}
+              title="Consumo aproximado de memória RAM (clique para alternar Modo Lite)"
+            >
+              RAM: {Math.round(memoryMb)} MB
+            </button>
+          ) : null}
           <span className="status-accent">GrandoJ Core</span>
         </div>
       </footer>

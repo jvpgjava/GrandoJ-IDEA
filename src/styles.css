@@ -1652,3 +1652,17 @@ body,
 .git-commit-btn:hover {
   background: var(--bg-hover);
 }
+
+.cm-bp-gutter {
+  width: 14px;
+  cursor: pointer;
+}
+
+.cm-bp-dot {
+  display: inline-block;
+  width: 100%;
+  text-align: center;
+  color: var(--status-err);
+  font-size: 11px;
+  line-height: 22px;
+}

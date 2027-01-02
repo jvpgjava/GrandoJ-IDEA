@@ -406,6 +406,19 @@ export const ideClient = {
     return [...mockRecentWorkspaces];
   },
 
+  async getMemoryUsageMb(): Promise<number | null> {
+    if (isTauriRuntime()) {
+      return invoke<number | null>("get_memory_usage_mb");
+    }
+    const perf = performance as Performance & {
+      memory?: { usedJSHeapSize?: number };
+    };
+    if (perf.memory?.usedJSHeapSize) {
+      return Math.round((perf.memory.usedJSHeapSize / (1024 * 1024)) * 10) / 10;
+    }
+    return 42.0;
+  },
+
   async pickWorkspaceFolder(): Promise<string | null> {
     if (isTauriRuntime()) {
       const selected = await openDialog({
