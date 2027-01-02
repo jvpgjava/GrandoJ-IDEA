@@ -37,6 +37,7 @@ import {
   type DocumentSymbolItem,
   type FileEntry,
   type GitLineMarker,
+  type DiagnosticItem,
   type IdeSettings,
   type IdeTheme,
   type SearchMatch,
@@ -44,7 +45,7 @@ import {
   type UsageMatch,
   type WorkspaceInfo,
 } from "./bridge/ideClient";
-import { AiPanel } from "./components/AiPanel";
+import { AiPanel, type AiExternalAction } from "./components/AiPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { DbPanel } from "./components/DbPanel";
@@ -160,6 +161,13 @@ export function App() {
     warnings: 0,
   });
   const [breakpoints, setBreakpoints] = useState<DapBreakpoint[]>([]);
+  const [activeSelection, setActiveSelection] = useState<{
+    text: string;
+    startLine: number;
+    endLine: number;
+  } | null>(null);
+  const [aiWorkspaceFiles, setAiWorkspaceFiles] = useState<string[]>([]);
+  const [aiExternalAction, setAiExternalAction] = useState<AiExternalAction | null>(null);
   const [memoryMb, setMemoryMb] = useState<number | null>(null);
   const [zenMode, setZenMode] = useState(false);
   const [statusMessage, setStatusMessage] = useState("Pronto");
@@ -207,6 +215,28 @@ export function App() {
     () => new Set(tabs.filter((t) => t.content !== t.savedContent).map((t) => t.path)),
     [tabs],
   );
+
+  const activeTabDiagnostic = useMemo<DiagnosticItem | null>(() => {
+    if (!activePath) return null;
+    const group = problemsGroups.find((g) => g.path === activePath);
+    if (!group || group.items.length === 0) return null;
+    return group.items.find((d) => d.line === cursor.line) ?? group.items[0];
+  }, [activePath, problemsGroups, cursor.line]);
+
+  useEffect(() => {
+    if (!workspace || settings?.lite_mode) return;
+    if (!rightSidebarOpen || rightPanel !== "ai") return;
+    ideClient
+      .findFiles("", 500)
+      .then((list) => {
+        const fromFind = list.filter((f) => !f.is_dir).map((f) => f.path);
+        const fromEntries = entries.filter((e) => !e.is_dir).map((e) => e.path);
+        setAiWorkspaceFiles(Array.from(new Set([...fromFind, ...fromEntries])).sort());
+      })
+      .catch(() => {
+        setAiWorkspaceFiles(entries.filter((e) => !e.is_dir).map((e) => e.path));
+      });
+  }, [workspace, entries, rightSidebarOpen, rightPanel, settings?.lite_mode]);
 
   const toggleSidePanel = useCallback(
     (panel: LeftPanel) => {
@@ -1189,6 +1219,50 @@ export function App() {
         },
       },
       {
+        id: "ai-explain",
+        label: "CreatingJ AI: Explicar Seleção ou Arquivo",
+        keywords: "ai explain selection file creatingj",
+        run: () => {
+          setZenMode(false);
+          setRightPanel("ai");
+          setRightSidebarOpen(true);
+          setAiExternalAction((prev) => ({ kind: "explain", seq: (prev?.seq ?? 0) + 1 }));
+        },
+      },
+      {
+        id: "ai-refactor",
+        label: "CreatingJ AI: Refatorar Seleção (Preview por Hunk)",
+        keywords: "ai refactor diff hunk creatingj",
+        run: () => {
+          setZenMode(false);
+          setRightPanel("ai");
+          setRightSidebarOpen(true);
+          setAiExternalAction((prev) => ({ kind: "refactor", seq: (prev?.seq ?? 0) + 1 }));
+        },
+      },
+      {
+        id: "ai-test",
+        label: "CreatingJ AI: Gerar Testes",
+        keywords: "ai generate tests creatingj",
+        run: () => {
+          setZenMode(false);
+          setRightPanel("ai");
+          setRightSidebarOpen(true);
+          setAiExternalAction((prev) => ({ kind: "test", seq: (prev?.seq ?? 0) + 1 }));
+        },
+      },
+      {
+        id: "ai-agent",
+        label: "CreatingJ AI: Pedir Plano ao Agente",
+        keywords: "ai agent plan rag creatingj",
+        run: () => {
+          setZenMode(false);
+          setRightPanel("ai");
+          setRightSidebarOpen(true);
+          setAiExternalAction((prev) => ({ kind: "agent", seq: (prev?.seq ?? 0) + 1 }));
+        },
+      },
+      {
         id: "open-lsp",
         label: "Abrir Estrutura & LSP",
         keywords: "lsp outline symbols diagnostics",
@@ -1898,6 +1972,7 @@ export function App() {
                     }}
                     onSave={saveActiveFile}
                     onCursorChange={(line, col) => setCursor({ line, col })}
+                    onSelectionChange={setActiveSelection}
                     onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
                     onToggleBreakpoint={(line) => void toggleBreakpointAtLine(activeTab.path, line)}
                     onToggleBookmark={(line, lineText) =>
@@ -2067,8 +2142,14 @@ export function App() {
             <aside className="side-panel is-right" style={{ width: `${rightSidebarWidth}px` }}>
               {rightPanel === "ai" && (
                 <AiPanel
+                  workspaceRoot={workspace?.root_path ?? ""}
+                  workspaceTrusted={workspace?.trust_approved ?? false}
+                  liteMode={settings?.lite_mode ?? false}
+                  workspaceFiles={aiWorkspaceFiles}
                   activePath={activeTab?.path ?? null}
                   activeContent={activeTab?.content ?? ""}
+                  activeSelection={activeSelection}
+                  activeDiagnostic={activeTabDiagnostic}
                   onApplyCodeToActiveFile={(nextContent) => {
                     if (!activeTab) return;
                     setTabs((prev) =>
@@ -2080,7 +2161,22 @@ export function App() {
                       `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
                     );
                   }}
+                  onOpenGeneratedTab={(filename, content) => {
+                    setTabs((prev) => {
+                      const exists = prev.some((t) => t.path === filename);
+                      if (exists) {
+                        return prev.map((t) => (t.path === filename ? { ...t, content } : t));
+                      }
+                      return [...prev, { path: filename, content, savedContent: "" }];
+                    });
+                    setActivePath(filename);
+                    setStatusMessage(
+                      `Teste gerado aberto na aba ${filename} (não salvo em disco até Ctrl+S)`,
+                    );
+                  }}
+                  onRequestTrustWorkspace={() => void toggleTrust()}
                   onStatusMessage={setStatusMessage}
+                  externalAction={aiExternalAction}
                 />
               )}
 

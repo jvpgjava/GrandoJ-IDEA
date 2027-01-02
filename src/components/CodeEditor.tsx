@@ -292,6 +292,7 @@ interface CodeEditorProps {
   onChange: (nextValue: string) => void;
   onSave: () => void;
   onCursorChange: (line: number, col: number) => void;
+  onSelectionChange?: (selection: { text: string; startLine: number; endLine: number } | null) => void;
   onGotoDefinition?: (path: string, line: number) => void;
   onToggleBreakpoint?: (line: number) => void;
   onToggleBookmark?: (line: number, lineText: string) => void;
@@ -318,6 +319,7 @@ export function CodeEditor({
   onChange,
   onSave,
   onCursorChange,
+  onSelectionChange,
   onGotoDefinition,
   onToggleBreakpoint,
   onToggleBookmark,
@@ -332,6 +334,7 @@ export function CodeEditor({
     onChange,
     onSave,
     onCursorChange,
+    onSelectionChange,
     onGotoDefinition,
     onToggleBreakpoint,
     onToggleBookmark,
@@ -342,6 +345,7 @@ export function CodeEditor({
     onChange,
     onSave,
     onCursorChange,
+    onSelectionChange,
     onGotoDefinition,
     onToggleBreakpoint,
     onToggleBookmark,
@@ -606,9 +610,22 @@ export function CodeEditor({
           }
         }
         if (update.selectionSet || update.docChanged) {
-          const head = update.state.selection.main.head;
-          const line = update.state.doc.lineAt(head);
-          callbacksRef.current.onCursorChange(line.number, head - line.from + 1);
+          const sel = update.state.selection.main;
+          const line = update.state.doc.lineAt(sel.head);
+          callbacksRef.current.onCursorChange(line.number, sel.head - line.from + 1);
+          if (callbacksRef.current.onSelectionChange) {
+            if (sel.empty) {
+              callbacksRef.current.onSelectionChange(null);
+            } else {
+              const startLine = update.state.doc.lineAt(sel.from).number;
+              const endLine = update.state.doc.lineAt(sel.to).number;
+              callbacksRef.current.onSelectionChange({
+                text: update.state.sliceDoc(sel.from, sel.to),
+                startLine,
+                endLine,
+              });
+            }
+          }
         }
       }),
     ];
