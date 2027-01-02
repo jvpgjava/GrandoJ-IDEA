@@ -1,9 +1,11 @@
 import { HighlightStyle } from "@codemirror/language";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import { EditorView } from "@codemirror/view";
+import type { IdeTheme } from "../bridge/ideClient";
 
 // Reuse the canonical @lezer/highlight Tag instances shipped via @codemirror/theme-one-dark
-// so we stay 100% offline/lockfile-safe while applying OpenIDEA's Islands Dark & Light palettes.
+// so we stay 100% offline/lockfile-safe while applying OpenIDEA's Islands, High Contrast,
+// and Solarized syntax palettes.
 const odSpecs = oneDarkHighlightStyle.specs;
 
 function tagsAt(specIndex: number): unknown[] {
@@ -12,57 +14,125 @@ function tagsAt(specIndex: number): unknown[] {
   return Array.isArray(entry.tag) ? entry.tag : [entry.tag];
 }
 
-const keywordTag = tagsAt(0); // keyword
-const nameGroup = tagsAt(1); // [name, deleted, character, propertyName, macroName]
-const functionAndLabelTag = tagsAt(2); // [function(variableName), labelName]
-const constantAndStdTag = tagsAt(3); // [color, constant(name), standard(name)]
-const definitionAndSepTag = tagsAt(4); // [definition(name), separator]
-const mixedTypesAndNums = tagsAt(5); // [typeName, className, number, changed, annotation, modifier, self, namespace]
-const operatorAndRegex = tagsAt(6); // [operator, operatorKeyword, url, escape, regexp, link, special(string)]
-const metaAndComment = tagsAt(7); // [meta, comment]
+const keywordTag = tagsAt(0);
+const nameGroup = tagsAt(1);
+const functionAndLabelTag = tagsAt(2);
+const constantAndStdTag = tagsAt(3);
+const definitionAndSepTag = tagsAt(4);
+const mixedTypesAndNums = tagsAt(5);
+const operatorAndRegex = tagsAt(6);
+const metaAndComment = tagsAt(7);
 const strongTag = tagsAt(8);
 const emphasisTag = tagsAt(9);
 const strikeTag = tagsAt(10);
 const headingTag = tagsAt(12);
-const atomBoolSpecialVar = tagsAt(13); // [atom, bool, special(variableName)]
-const stringAndInserted = tagsAt(14); // [processingInstruction, string, inserted]
+const atomBoolSpecialVar = tagsAt(13);
+const stringAndInserted = tagsAt(14);
 const invalidTag = tagsAt(15);
 
 type HighlightSpecArg = Parameters<typeof HighlightStyle.define>[0];
 
-function buildIslandsHighlight(isDark: boolean): HighlightStyle {
-  const palette = isDark
-    ? {
-        keyword: "#cf8e6d",
-        string: "#6aab73",
-        func: "#56a8f5",
-        number: "#2aacb8",
-        annotation: "#b3ae60",
-        property: "#c77dbb",
-        constant: "#c77dbb",
-        comment: "#7a7e85",
-        meta: "#b3ae60",
-        text: "#bcbec4",
-        escapeRegexp: "#cf8e6d",
-        invalid: "#f57e84",
-        heading: "#56a8f5",
-      }
-    : {
-        keyword: "#0033b3",
-        string: "#067d17",
-        func: "#00627a",
-        number: "#1750eb",
-        annotation: "#9e880d",
-        property: "#871094",
-        constant: "#871094",
-        comment: "#8c8c8c",
-        meta: "#9e880d",
-        text: "#080808",
-        escapeRegexp: "#264eff",
-        invalid: "#c54e58",
-        heading: "#0033b3",
-      };
+interface SyntaxPalette {
+  isDark: boolean;
+  keyword: string;
+  string: string;
+  func: string;
+  number: string;
+  annotation: string;
+  property: string;
+  constant: string;
+  comment: string;
+  self: string;
+  text: string;
+  escapeRegexp: string;
+  invalid: string;
+  heading: string;
+}
 
+const PALETTES: Record<IdeTheme, SyntaxPalette> = {
+  grandoj_dark: {
+    isDark: true,
+    keyword: "#cf8e6d",
+    string: "#6aab73",
+    func: "#56a8f5",
+    number: "#2aacb8",
+    annotation: "#b3ae60",
+    property: "#c77dbb",
+    constant: "#c77dbb",
+    comment: "#7a7e85",
+    self: "#cf8e6d",
+    text: "#bcbec4",
+    escapeRegexp: "#cf8e6d",
+    invalid: "#f57e84",
+    heading: "#56a8f5",
+  },
+  grandoj_light: {
+    isDark: false,
+    keyword: "#0033b3",
+    string: "#067d17",
+    func: "#00627a",
+    number: "#1750eb",
+    annotation: "#9e880d",
+    property: "#871094",
+    constant: "#871094",
+    comment: "#8c8c8c",
+    self: "#94558d",
+    text: "#080808",
+    escapeRegexp: "#264eff",
+    invalid: "#c54e58",
+    heading: "#0033b3",
+  },
+  grandoj_hc: {
+    isDark: true,
+    keyword: "#e8a885",
+    string: "#8ccc94",
+    func: "#7cc0ff",
+    number: "#4fd0dc",
+    annotation: "#d6d17a",
+    property: "#e0a0d6",
+    constant: "#e0a0d6",
+    comment: "#a5a9b0",
+    self: "#d08ac8",
+    text: "#e3e4e8",
+    escapeRegexp: "#e8a885",
+    invalid: "#ff8a95",
+    heading: "#7cc0ff",
+  },
+  solarized_dark: {
+    isDark: true,
+    keyword: "#859900",
+    string: "#2aa198",
+    func: "#268bd2",
+    number: "#d33682",
+    annotation: "#b58900",
+    property: "#cb4b16",
+    constant: "#d33682",
+    comment: "#586e75",
+    self: "#b58900",
+    text: "#93a1a1",
+    escapeRegexp: "#dc322f",
+    invalid: "#dc322f",
+    heading: "#268bd2",
+  },
+  solarized_light: {
+    isDark: false,
+    keyword: "#859900",
+    string: "#2aa198",
+    func: "#268bd2",
+    number: "#d33682",
+    annotation: "#b58900",
+    property: "#cb4b16",
+    constant: "#d33682",
+    comment: "#93a1a1",
+    self: "#b58900",
+    text: "#586e75",
+    escapeRegexp: "#dc322f",
+    invalid: "#dc322f",
+    heading: "#268bd2",
+  },
+};
+
+function buildHighlight(palette: SyntaxPalette): HighlightStyle {
   const propertyTag = nameGroup[3] ?? nameGroup;
   const macroTag = nameGroup[4] ?? propertyTag;
   const numberTag = mixedTypesAndNums[2] ?? mixedTypesAndNums;
@@ -83,7 +153,7 @@ function buildIslandsHighlight(isDark: boolean): HighlightStyle {
   const specs = [
     { tag: keywordTag, color: palette.keyword },
     { tag: modifierTag, color: palette.keyword },
-    { tag: selfTag, color: isDark ? palette.keyword : "#94558d" },
+    { tag: selfTag, color: palette.self },
     { tag: atomBoolSpecialVar, color: palette.keyword },
     { tag: functionAndLabelTag, color: palette.func },
     { tag: stringAndInserted, color: palette.string },
@@ -95,7 +165,7 @@ function buildIslandsHighlight(isDark: boolean): HighlightStyle {
     { tag: definitionAndSepTag, color: palette.text },
     { tag: [operatorAndRegex[0], operatorAndRegex[1]].filter(Boolean), color: palette.text },
     { tag: escapeRegexTags, color: palette.escapeRegexp },
-    { tag: commentTag, color: palette.comment, fontStyle: isDark ? "normal" : "italic" },
+    { tag: commentTag, color: palette.comment, fontStyle: palette.isDark ? "normal" : "italic" },
     { tag: headingTag, color: palette.heading, fontWeight: "bold" },
     { tag: strongTag, fontWeight: "bold" },
     { tag: emphasisTag, fontStyle: "italic" },
@@ -106,8 +176,24 @@ function buildIslandsHighlight(isDark: boolean): HighlightStyle {
   return HighlightStyle.define(specs);
 }
 
-export const islandsDarkHighlight = buildIslandsHighlight(true);
-export const islandsLightHighlight = buildIslandsHighlight(false);
+export const THEME_HIGHLIGHTS: Record<IdeTheme, HighlightStyle> = {
+  grandoj_dark: buildHighlight(PALETTES.grandoj_dark),
+  grandoj_light: buildHighlight(PALETTES.grandoj_light),
+  grandoj_hc: buildHighlight(PALETTES.grandoj_hc),
+  solarized_dark: buildHighlight(PALETTES.solarized_dark),
+  solarized_light: buildHighlight(PALETTES.solarized_light),
+};
+
+export const islandsDarkHighlight = THEME_HIGHLIGHTS.grandoj_dark;
+export const islandsLightHighlight = THEME_HIGHLIGHTS.grandoj_light;
+
+export function isDarkTheme(theme: IdeTheme): boolean {
+  return theme !== "grandoj_light" && theme !== "solarized_light";
+}
+
+export function getHighlightStyle(theme: IdeTheme): HighlightStyle {
+  return THEME_HIGHLIGHTS[theme] ?? THEME_HIGHLIGHTS.grandoj_dark;
+}
 
 export function createIslandsEditorTheme(isDark: boolean, fontSize: number) {
   return EditorView.theme(

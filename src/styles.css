@@ -23,6 +23,32 @@ body,
   overflow: hidden;
 }
 
+/* OpenIDEA / Scrollbar.module.css & global.css translucent thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.2)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.2));
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.35));
+}
+
 /* OpenIDEA / JetBrains Islands Dark (tokens.css exact surfaces) */
 .ide-shell.theme-dark {
   --bg-frame: #26282c;
@@ -57,6 +83,8 @@ body,
   --status-ok: #6db083;
   --status-warn: #d59637;
   --status-err: #f57e84;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
   color-scheme: dark;
 }
 
@@ -94,6 +122,125 @@ body,
   --status-ok: #338555;
   --status-warn: #a56906;
   --status-err: #c54e58;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.45);
+  color-scheme: light;
+}
+
+/* OpenIDEA High Contrast (tokens.css dark-hc exact surfaces) */
+.ide-shell.theme-hc {
+  --bg-frame: #1a1b1e;
+  --bg-island: #000000;
+  --bg-elevated: #0e0f11;
+  --bg-popup: #111214;
+  --bg-hover: rgba(255, 255, 255, 0.14);
+  --bg-stripe-hover: rgba(255, 255, 255, 0.14);
+  --bg-stripe-selected: rgba(255, 255, 255, 0.22);
+  --bg-selected: #1f3a73;
+  --bg-selected-strong: #2a4b8f;
+  --bg-tab-active: #1f3a73;
+  --border-tab-active: #8fb3ff;
+  --bg-current-line: #131418;
+  --bg-editor-selection: #2a5bb8;
+  --bg-matched-brace: #55585f;
+  --bg-identifier-under-caret: #3f4a44;
+  --bg-input: #000000;
+  --border: #45474d;
+  --border-island: #45474d;
+  --border-subtle: #45474d;
+  --border-strong: #6f737a;
+  --text: #ffffff;
+  --text-secondary: #ccced3;
+  --text-muted: #b6b8be;
+  --fg-editor: #e3e4e8;
+  --fg-gutter: #8b8e95;
+  --fg-line-current: #e3e4e8;
+  --accent: #8fb3ff;
+  --accent-fg: #000000;
+  --accent-soft: #1f3a73;
+  --status-ok: #8ec39d;
+  --status-warn: #f2c55c;
+  --status-err: #ff9b9f;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.3);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.5);
+  color-scheme: dark;
+}
+
+/* OpenIDEA Solarized Dark */
+.ide-shell.theme-solarized-dark {
+  --bg-frame: #073642;
+  --bg-island: #002b36;
+  --bg-elevated: #073642;
+  --bg-popup: #073642;
+  --bg-hover: rgba(147, 161, 161, 0.14);
+  --bg-stripe-hover: rgba(147, 161, 161, 0.14);
+  --bg-stripe-selected: rgba(147, 161, 161, 0.24);
+  --bg-selected: #0d4a5a;
+  --bg-selected-strong: #135d70;
+  --bg-tab-active: #0d4a5a;
+  --border-tab-active: #268bd2;
+  --bg-current-line: #073642;
+  --bg-editor-selection: #0f4e5e;
+  --bg-matched-brace: #185b6d;
+  --bg-identifier-under-caret: #0d4350;
+  --bg-input: #002b36;
+  --border: #0a404e;
+  --border-island: transparent;
+  --border-subtle: #0a404e;
+  --border-strong: #586e75;
+  --text: #eee8d5;
+  --text-secondary: #93a1a1;
+  --text-muted: #839496;
+  --fg-editor: #93a1a1;
+  --fg-gutter: #586e75;
+  --fg-line-current: #eee8d5;
+  --accent: #268bd2;
+  --accent-fg: #ffffff;
+  --accent-soft: #0d4a5a;
+  --status-ok: #859900;
+  --status-warn: #b58900;
+  --status-err: #dc322f;
+  --scrollbar-thumb: rgba(147, 161, 161, 0.24);
+  --scrollbar-thumb-hover: rgba(147, 161, 161, 0.45);
+  color-scheme: dark;
+}
+
+/* OpenIDEA Solarized Light */
+.ide-shell.theme-solarized-light {
+  --bg-frame: #eee8d5;
+  --bg-island: #fdf6e3;
+  --bg-elevated: #f5eedb;
+  --bg-popup: #fdf6e3;
+  --bg-hover: rgba(88, 110, 117, 0.1);
+  --bg-stripe-hover: rgba(88, 110, 117, 0.1);
+  --bg-stripe-selected: rgba(88, 110, 117, 0.18);
+  --bg-selected: #dbe6ea;
+  --bg-selected-strong: #c8dce4;
+  --bg-tab-active: #e4ded0;
+  --border-tab-active: #268bd2;
+  --bg-current-line: #f3ecd9;
+  --bg-editor-selection: #d6e4e8;
+  --bg-matched-brace: #ddd6c1;
+  --bg-identifier-under-caret: #eae3cf;
+  --bg-input: #fdf6e3;
+  --border: #e2dac4;
+  --border-island: transparent;
+  --border-subtle: #e2dac4;
+  --border-strong: #93a1a1;
+  --text: #073642;
+  --text-secondary: #586e75;
+  --text-muted: #657b83;
+  --fg-editor: #586e75;
+  --fg-gutter: #93a1a1;
+  --fg-line-current: #073642;
+  --accent: #268bd2;
+  --accent-fg: #ffffff;
+  --accent-soft: #e4ded0;
+  --status-ok: #859900;
+  --status-warn: #b58900;
+  --status-err: #dc322f;
+  --scrollbar-thumb: rgba(88, 110, 117, 0.22);
+  --scrollbar-thumb-hover: rgba(88, 110, 117, 0.42);
   color-scheme: light;
 }
 
@@ -233,7 +380,7 @@ body,
   min-height: 0;
   display: flex;
   gap: 6px;
-  padding: 3px 6px 0 3px;
+  padding: 3px 3px 0 3px;
 }
 
 /* Left Tool Window Stripe (OpenIDEA ProjectWindowRail style) */

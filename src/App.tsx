@@ -31,6 +31,7 @@ import {
   type DocumentSymbolItem,
   type FileEntry,
   type IdeSettings,
+  type IdeTheme,
   type SearchMatch,
   type WorkspaceInfo,
 } from "./bridge/ideClient";
@@ -59,7 +60,8 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "lsp" | "http" | "db" | "debug" | "ai";
+type LeftPanel = "project" | "search" | "git" | "debug";
+type RightPanel = "ai" | "lsp" | "http" | "db";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
@@ -73,7 +75,9 @@ export function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [splitPath, setSplitPath] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>("project");
+  const [rightPanel, setRightPanel] = useState<RightPanel>("ai");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem("grandoj:sidebarWidth"));
@@ -82,6 +86,15 @@ export function App() {
       // ignore storage errors
     }
     return 280;
+  });
+  const [rightSidebarWidth, setRightSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("grandoj:rightSidebarWidth"));
+      if (Number.isFinite(saved) && saved >= 240 && saved <= 540) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 320;
   });
   const [closedTabPaths, setClosedTabPaths] = useState<string[]>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -106,24 +119,34 @@ export function App() {
   const [zenMode, setZenMode] = useState(false);
   const [statusMessage, setStatusMessage] = useState("Pronto");
   const lastShiftTapRef = useRef<number>(0);
-  const preZenLayoutRef = useRef<{ sidebarOpen: boolean; terminalOpen: boolean } | null>(null);
+  const preZenLayoutRef = useRef<{
+    sidebarOpen: boolean;
+    rightSidebarOpen: boolean;
+    terminalOpen: boolean;
+  } | null>(null);
 
   const toggleZenMode = useCallback(() => {
     if (!zenMode) {
-      preZenLayoutRef.current = { sidebarOpen, terminalOpen };
+      preZenLayoutRef.current = { sidebarOpen, rightSidebarOpen, terminalOpen };
       setZenMode(true);
       setSidebarOpen(false);
+      setRightSidebarOpen(false);
       setTerminalOpen(false);
       setStatusMessage("Modo Foco / Zen ativado (Ctrl+Shift+Z para sair)");
     } else {
-      const restored = preZenLayoutRef.current ?? { sidebarOpen: true, terminalOpen: false };
+      const restored = preZenLayoutRef.current ?? {
+        sidebarOpen: true,
+        rightSidebarOpen: false,
+        terminalOpen: false,
+      };
       preZenLayoutRef.current = null;
       setZenMode(false);
       setSidebarOpen(restored.sidebarOpen);
+      setRightSidebarOpen(restored.rightSidebarOpen);
       setTerminalOpen(restored.terminalOpen);
       setStatusMessage("Modo Foco / Zen desativado");
     }
-  }, [zenMode, sidebarOpen, terminalOpen]);
+  }, [zenMode, sidebarOpen, rightSidebarOpen, terminalOpen]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
@@ -140,19 +163,39 @@ export function App() {
     [tabs],
   );
 
-  const toggleSidePanel = useCallback((panel: LeftPanel) => {
-    setSidebarOpen((open) => {
-      if (!open) {
+  const toggleSidePanel = useCallback(
+    (panel: LeftPanel) => {
+      setSidebarOpen((open) => {
+        if (!open) {
+          setLeftPanel(panel);
+          return true;
+        }
+        if (leftPanel === panel) {
+          return false;
+        }
         setLeftPanel(panel);
         return true;
-      }
-      if (leftPanel === panel) {
-        return false;
-      }
-      setLeftPanel(panel);
-      return true;
-    });
-  }, [leftPanel]);
+      });
+    },
+    [leftPanel],
+  );
+
+  const toggleRightPanel = useCallback(
+    (panel: RightPanel) => {
+      setRightSidebarOpen((open) => {
+        if (!open) {
+          setRightPanel(panel);
+          return true;
+        }
+        if (rightPanel === panel) {
+          return false;
+        }
+        setRightPanel(panel);
+        return true;
+      });
+    },
+    [rightPanel],
+  );
 
   const startSidebarResize = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -181,6 +224,35 @@ export function App() {
       window.addEventListener("mouseup", onMouseUp);
     },
     [sidebarWidth],
+  );
+
+  const startRightSidebarResize = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const initialWidth = rightSidebarWidth;
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const nextWidth = Math.max(240, Math.min(540, initialWidth + (startX - moveEvent.clientX)));
+        setRightSidebarWidth(nextWidth);
+      };
+
+      const onMouseUp = (upEvent: MouseEvent) => {
+        const finalWidth = Math.max(240, Math.min(540, initialWidth + (startX - upEvent.clientX)));
+        setRightSidebarWidth(finalWidth);
+        try {
+          window.localStorage.setItem("grandoj:rightSidebarWidth", String(finalWidth));
+        } catch {
+          // ignore
+        }
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    },
+    [rightSidebarWidth],
   );
 
   const [dockHeight, setDockHeight] = useState<number>(() => {
@@ -275,9 +347,19 @@ export function App() {
     [activePath],
   );
 
+  const selectTheme = useCallback(
+    async (nextTheme: IdeTheme) => {
+      if (!settings) return;
+      const updated = await ideClient.updateSettings({ ...settings, theme: nextTheme });
+      setSettings(updated);
+    },
+    [settings],
+  );
+
   const toggleTheme = useCallback(async () => {
     if (!settings) return;
-    const nextTheme = settings.theme === "grandoj_dark" ? "grandoj_light" : "grandoj_dark";
+    const isLight = settings.theme === "grandoj_light" || settings.theme === "solarized_light";
+    const nextTheme: IdeTheme = isLight ? "grandoj_dark" : "grandoj_light";
     const updated = await ideClient.updateSettings({ ...settings, theme: nextTheme });
     setSettings(updated);
   }, [settings]);
@@ -704,8 +786,18 @@ export function App() {
         keywords: "ai chat assistant creatingj",
         run: () => {
           setZenMode(false);
-          setLeftPanel("ai");
-          setSidebarOpen(true);
+          setRightPanel("ai");
+          setRightSidebarOpen(true);
+        },
+      },
+      {
+        id: "open-lsp",
+        label: "Abrir Estrutura & LSP",
+        keywords: "lsp outline symbols diagnostics",
+        run: () => {
+          setZenMode(false);
+          setRightPanel("lsp");
+          setRightSidebarOpen(true);
         },
       },
       {
@@ -722,6 +814,30 @@ export function App() {
         keywords: "theme dark light islands",
         run: () => {
           void toggleTheme();
+        },
+      },
+      {
+        id: "theme-hc",
+        label: "Tema: OpenIDEA High Contrast",
+        keywords: "theme high contrast dark-hc",
+        run: () => {
+          void selectTheme("grandoj_hc");
+        },
+      },
+      {
+        id: "theme-solarized-dark",
+        label: "Tema: Solarized Dark",
+        keywords: "theme solarized dark",
+        run: () => {
+          void selectTheme("solarized_dark");
+        },
+      },
+      {
+        id: "theme-solarized-light",
+        label: "Tema: Solarized Light",
+        keywords: "theme solarized light",
+        run: () => {
+          void selectTheme("solarized_light");
         },
       },
       {
@@ -770,6 +886,7 @@ export function App() {
     openFile,
     runPrimaryTask,
     saveActiveFile,
+    selectTheme,
     splitTab,
     tabs,
     toggleLiteMode,
@@ -840,7 +957,14 @@ export function App() {
     }
   }, [paletteEntries.length, paletteSelectedIndex]);
 
-  const themeClass = settings?.theme === "grandoj_light" ? "theme-light" : "theme-dark";
+  const themeClassMap: Record<IdeTheme, string> = {
+    grandoj_dark: "theme-dark",
+    grandoj_light: "theme-light",
+    grandoj_hc: "theme-hc",
+    solarized_dark: "theme-solarized-dark",
+    solarized_light: "theme-solarized-light",
+  };
+  const themeClass = themeClassMap[settings?.theme ?? "grandoj_dark"] ?? "theme-dark";
 
   return (
     <div className={`ide-shell ${themeClass}`}>
@@ -955,7 +1079,11 @@ export function App() {
             onClick={toggleTheme}
             title="Alternar tema"
           >
-            {settings?.theme === "grandoj_light" ? <Moon size={14} /> : <Sun size={14} />}
+            {settings?.theme === "grandoj_light" || settings?.theme === "solarized_light" ? (
+              <Moon size={14} />
+            ) : (
+              <Sun size={14} />
+            )}
           </button>
           <button
             type="button"
@@ -982,7 +1110,7 @@ export function App() {
 
       <div className="ide-main">
         {!zenMode ? (
-          <aside className="tool-rail" aria-label="Painéis laterais">
+          <aside className="tool-rail" aria-label="Painéis da esquerda">
             <button
               type="button"
               className={`rail-btn ${sidebarOpen && leftPanel === "project" ? "is-active" : ""}`}
@@ -1012,33 +1140,6 @@ export function App() {
             </button>
             <button
               type="button"
-              className={`rail-btn ${sidebarOpen && leftPanel === "lsp" ? "is-active" : ""}`}
-              onClick={() => toggleSidePanel("lsp")}
-              title="Estrutura & LSP"
-            >
-              <Braces size={16} />
-              <span className="rail-label">LSP</span>
-            </button>
-            <button
-              type="button"
-              className={`rail-btn ${sidebarOpen && leftPanel === "http" ? "is-active" : ""}`}
-              onClick={() => toggleSidePanel("http")}
-              title="Cliente HTTP"
-            >
-              <Globe size={16} />
-              <span className="rail-label">HTTP</span>
-            </button>
-            <button
-              type="button"
-              className={`rail-btn ${sidebarOpen && leftPanel === "db" ? "is-active" : ""}`}
-              onClick={() => toggleSidePanel("db")}
-              title="Banco SQLite"
-            >
-              <Database size={16} />
-              <span className="rail-label">SQLite</span>
-            </button>
-            <button
-              type="button"
               className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
               onClick={() => toggleSidePanel("debug")}
               title="Depurador (DAP)"
@@ -1055,15 +1156,6 @@ export function App() {
             >
               <Terminal size={16} />
               <span className="rail-label">Terminal</span>
-            </button>
-            <button
-              type="button"
-              className={`rail-btn ${sidebarOpen && leftPanel === "ai" ? "is-active" : ""}`}
-              onClick={() => toggleSidePanel("ai")}
-              title="CreatingJ AI"
-            >
-              <Sparkles size={16} />
-              <span className="rail-label">AI</span>
             </button>
           </aside>
         ) : null}
@@ -1124,27 +1216,6 @@ export function App() {
                 />
               )}
 
-              {leftPanel === "lsp" && (
-                <LspPanel
-                  activePath={activeTab?.path ?? null}
-                  activeContent={activeTab?.content ?? ""}
-                  cursor={cursor}
-                  onJumpToLine={(line) =>
-                    setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
-                  }
-                />
-              )}
-
-              {leftPanel === "http" && (
-                <HttpClientPanel
-                  activePath={activeTab?.path ?? null}
-                  activeContent={activeTab?.content ?? ""}
-                  onStatusMessage={setStatusMessage}
-                />
-              )}
-
-              {leftPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
-
               {leftPanel === "debug" && (
                 <DebugPanel
                   activePath={activeTab?.path ?? null}
@@ -1152,25 +1223,6 @@ export function App() {
                   externalBreakpoints={breakpoints}
                   onBreakpointsUpdated={setBreakpoints}
                   onOpenFileLine={(p, l) => void openFile(p, l)}
-                  onStatusMessage={setStatusMessage}
-                />
-              )}
-
-              {leftPanel === "ai" && (
-                <AiPanel
-                  activePath={activeTab?.path ?? null}
-                  activeContent={activeTab?.content ?? ""}
-                  onApplyCodeToActiveFile={(nextContent) => {
-                    if (!activeTab) return;
-                    setTabs((prev) =>
-                      prev.map((tab) =>
-                        tab.path === activeTab.path ? { ...tab, content: nextContent } : tab,
-                      ),
-                    );
-                    setStatusMessage(
-                      `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
-                    );
-                  }}
                   onStatusMessage={setStatusMessage}
                 />
               )}
@@ -1455,6 +1507,100 @@ export function App() {
             </>
           ) : null}
         </main>
+
+        {rightSidebarOpen ? (
+          <>
+            <div
+              className="side-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              title="Arrastar para redimensionar painel direito"
+              onMouseDown={startRightSidebarResize}
+            />
+            <aside className="side-panel is-right" style={{ width: `${rightSidebarWidth}px` }}>
+              {rightPanel === "ai" && (
+                <AiPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  onApplyCodeToActiveFile={(nextContent) => {
+                    if (!activeTab) return;
+                    setTabs((prev) =>
+                      prev.map((tab) =>
+                        tab.path === activeTab.path ? { ...tab, content: nextContent } : tab,
+                      ),
+                    );
+                    setStatusMessage(
+                      `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
+                    );
+                  }}
+                  onStatusMessage={setStatusMessage}
+                />
+              )}
+
+              {rightPanel === "lsp" && (
+                <LspPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  cursor={cursor}
+                  onJumpToLine={(line) =>
+                    setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
+                  }
+                />
+              )}
+
+              {rightPanel === "http" && (
+                <HttpClientPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  onStatusMessage={setStatusMessage}
+                />
+              )}
+
+              {rightPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
+            </aside>
+          </>
+        ) : null}
+
+        {!zenMode ? (
+          <aside className="tool-rail is-right" aria-label="Painéis da direita">
+            <button
+              type="button"
+              className={`rail-btn ${rightSidebarOpen && rightPanel === "ai" ? "is-active" : ""}`}
+              onClick={() => toggleRightPanel("ai")}
+              title="CreatingJ AI"
+            >
+              <Sparkles size={16} />
+              <span className="rail-label">AI</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${rightSidebarOpen && rightPanel === "lsp" ? "is-active" : ""}`}
+              onClick={() => toggleRightPanel("lsp")}
+              title="Estrutura & LSP"
+            >
+              <Braces size={16} />
+              <span className="rail-label">LSP</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${rightSidebarOpen && rightPanel === "http" ? "is-active" : ""}`}
+              onClick={() => toggleRightPanel("http")}
+              title="Cliente HTTP"
+            >
+              <Globe size={16} />
+              <span className="rail-label">HTTP</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${rightSidebarOpen && rightPanel === "db" ? "is-active" : ""}`}
+              onClick={() => toggleRightPanel("db")}
+              title="Banco SQLite"
+            >
+              <Database size={16} />
+              <span className="rail-label">SQLite</span>
+            </button>
+          </aside>
+        ) : null}
       </div>
 
       <footer className="status-bar">
@@ -1481,8 +1627,9 @@ export function App() {
               type="button"
               className={`status-btn status-diag ${diagCounts.errors > 0 ? "has-errors" : ""}`}
               onClick={() => {
-                setLeftPanel("lsp");
-                setSidebarOpen(true);
+                setZenMode(false);
+                setRightPanel("lsp");
+                setRightSidebarOpen(true);
               }}
               title="Abrir painel Estrutura & LSP / Diagnósticos"
             >

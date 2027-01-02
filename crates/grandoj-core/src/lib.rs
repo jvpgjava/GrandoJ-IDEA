@@ -20,6 +20,9 @@ pub enum IdeTheme {
     #[default]
     GrandojDark,
     GrandojLight,
+    GrandojHc,
+    SolarizedDark,
+    SolarizedLight,
 }
 
 /// Configurações globais do GrandoJ-IDEA.
@@ -285,6 +288,25 @@ mod tests {
         {
             let mb = read_process_rss_mb().expect("linux /proc/self/statm");
             assert!(mb > 0.1);
+        }
+    }
+
+    #[test]
+    fn serializes_all_five_openidea_themes() {
+        for theme in [
+            IdeTheme::GrandojDark,
+            IdeTheme::GrandojLight,
+            IdeTheme::GrandojHc,
+            IdeTheme::SolarizedDark,
+            IdeTheme::SolarizedLight,
+        ] {
+            let settings = IdeSettings {
+                theme,
+                ..Default::default()
+            };
+            let json = serde_json::to_string(&settings).expect("serialize");
+            let parsed: IdeSettings = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(parsed.theme, theme);
         }
     }
 }
