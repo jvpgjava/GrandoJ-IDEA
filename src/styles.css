@@ -241,7 +241,8 @@ body,
 
 /* Left Tool Window Island */
 .side-panel {
-  width: 268px;
+  flex-shrink: 0;
+  width: 280px;
   background: var(--bg-island);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-island);
@@ -249,6 +250,18 @@ body,
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.side-resizer {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  border-radius: 3px;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.side-resizer:hover {
+  background: var(--accent);
 }
 
 .panel-header {
@@ -649,6 +662,16 @@ body,
 
 .git-header {
   justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.git-header > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -1225,6 +1248,11 @@ body,
   border-radius: 3px;
   background: var(--bg-elevated);
   color: var(--text-muted);
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
 }
 
 .ai-config-box {
@@ -1238,6 +1266,7 @@ body,
 .ai-config-actions,
 .ai-quick-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
 }
 

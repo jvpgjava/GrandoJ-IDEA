@@ -59,6 +59,17 @@ export function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [splitPath, setSplitPath] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<LeftPanel>("project");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("grandoj:sidebarWidth"));
+      if (Number.isFinite(saved) && saved >= 220 && saved <= 520) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 280;
+  });
+  const [closedTabPaths, setClosedTabPaths] = useState<string[]>([]);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [branch, setBranch] = useState<string>("main");
   const [cursor, setCursor] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
@@ -83,6 +94,49 @@ export function App() {
   const dirtyPaths = useMemo(
     () => new Set(tabs.filter((t) => t.content !== t.savedContent).map((t) => t.path)),
     [tabs],
+  );
+
+  const toggleSidePanel = useCallback((panel: LeftPanel) => {
+    setSidebarOpen((open) => {
+      if (!open) {
+        setLeftPanel(panel);
+        return true;
+      }
+      if (leftPanel === panel) {
+        return false;
+      }
+      setLeftPanel(panel);
+      return true;
+    });
+  }, [leftPanel]);
+
+  const startSidebarResize = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const initialWidth = sidebarWidth;
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const nextWidth = Math.max(220, Math.min(520, initialWidth + (moveEvent.clientX - startX)));
+        setSidebarWidth(nextWidth);
+      };
+
+      const onMouseUp = (upEvent: MouseEvent) => {
+        const finalWidth = Math.max(220, Math.min(520, initialWidth + (upEvent.clientX - startX)));
+        setSidebarWidth(finalWidth);
+        try {
+          window.localStorage.setItem("grandoj:sidebarWidth", String(finalWidth));
+        } catch {
+          // ignore
+        }
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    },
+    [sidebarWidth],
   );
 
   const refreshTree = useCallback(async () => {
@@ -124,15 +178,19 @@ export function App() {
     setStatusMessage(`Salvo: ${activeTab.path}`);
   }, [activeTab]);
 
-  const closeTab = (path: string) => {
-    setTabs((prev) => {
-      const next = prev.filter((t) => t.path !== path);
-      if (activePath === path) {
-        setActivePath(next.length > 0 ? next[next.length - 1].path : null);
-      }
-      return next;
-    });
-  };
+  const closeTab = useCallback(
+    (path: string) => {
+      setClosedTabPaths((prev) => [path, ...prev.filter((p) => p !== path)].slice(0, 12));
+      setTabs((prev) => {
+        const next = prev.filter((t) => t.path !== path);
+        if (activePath === path) {
+          setActivePath(next.length > 0 ? next[next.length - 1].path : null);
+        }
+        return next;
+      });
+    },
+    [activePath],
+  );
 
   const toggleTheme = useCallback(async () => {
     if (!settings) return;
@@ -273,6 +331,20 @@ export function App() {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setLeftPanel("search");
+        setSidebarOpen(true);
+      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setSidebarOpen((prev) => !prev);
+      } else if (event.altKey && event.key === "1") {
+        event.preventDefault();
+        toggleSidePanel("project");
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "t") {
+        const lastClosed = closedTabPaths[0];
+        if (lastClosed) {
+          event.preventDefault();
+          setClosedTabPaths((prev) => prev.slice(1));
+          void openFile(lastClosed);
+        }
       } else if ((event.ctrlKey || event.metaKey) && event.key === ",") {
         event.preventDefault();
         setSettingsOpen((prev) => !prev);
@@ -293,7 +365,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [closedTabPaths, openFile, toggleSidePanel]);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -363,7 +435,10 @@ export function App() {
           <button
             type="button"
             className="toolbar-btn"
-            onClick={() => setLeftPanel("search")}
+            onClick={() => {
+              setLeftPanel("search");
+              setSidebarOpen(true);
+            }}
             title="Buscar no projeto (Ctrl+Shift+F)"
           >
             <Search size={14} />
@@ -435,56 +510,56 @@ export function App() {
         <aside className="tool-rail" aria-label="Painéis laterais">
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "project" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("project")}
-            title="Projeto"
+            className={`rail-btn ${sidebarOpen && leftPanel === "project" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("project")}
+            title="Projeto (Alt+1)"
           >
             <FolderTree size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "search" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("search")}
-            title="Buscar"
+            className={`rail-btn ${sidebarOpen && leftPanel === "search" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("search")}
+            title="Buscar (Ctrl+Shift+F)"
           >
             <Search size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "git" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("git")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "git" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("git")}
             title="Git Integrado"
           >
             <GitBranch size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "lsp" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("lsp")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "lsp" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("lsp")}
             title="Estrutura & LSP"
           >
             <Braces size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "http" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("http")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "http" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("http")}
             title="Cliente HTTP"
           >
             <Globe size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "db" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("db")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "db" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("db")}
             title="Banco SQLite"
           >
             <Database size={18} />
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "debug" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("debug")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("debug")}
             title="Depurador (DAP)"
           >
             <Bug size={18} />
@@ -499,117 +574,128 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`rail-btn ${leftPanel === "ai" ? "is-active" : ""}`}
-            onClick={() => setLeftPanel("ai")}
+            className={`rail-btn ${sidebarOpen && leftPanel === "ai" ? "is-active" : ""}`}
+            onClick={() => toggleSidePanel("ai")}
             title="CreatingJ AI"
           >
             <Sparkles size={18} />
           </button>
         </aside>
 
-        <aside className="side-panel">
-          {leftPanel === "project" && (
-            <>
-              <div className="panel-header">PROJETO</div>
-              <FileTree
-                entries={entries}
-                activePath={activePath}
-                dirtyPaths={dirtyPaths}
-                onOpenFile={(p) => openFile(p)}
-                onCreateFile={handleCreateFile}
-                onCreateDir={handleCreateDir}
-                onRenamePath={handleRenamePath}
-                onDeletePath={handleDeletePath}
-              />
-            </>
-          )}
+        {sidebarOpen ? (
+          <>
+            <aside className="side-panel" style={{ width: `${sidebarWidth}px` }}>
+              {leftPanel === "project" && (
+                <>
+                  <div className="panel-header">PROJETO</div>
+                  <FileTree
+                    entries={entries}
+                    activePath={activePath}
+                    dirtyPaths={dirtyPaths}
+                    onOpenFile={(p) => openFile(p)}
+                    onCreateFile={handleCreateFile}
+                    onCreateDir={handleCreateDir}
+                    onRenamePath={handleRenamePath}
+                    onDeletePath={handleDeletePath}
+                  />
+                </>
+              )}
 
-          {leftPanel === "search" && (
-            <>
-              <div className="panel-header">BUSCA UNIVERSAL</div>
-              <div className="search-box">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => handleSearch(e.target.value)}
-                  placeholder="Buscar texto no workspace..."
+              {leftPanel === "search" && (
+                <>
+                  <div className="panel-header">BUSCA UNIVERSAL</div>
+                  <div className="search-box">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => handleSearch(e.target.value)}
+                      placeholder="Buscar texto no workspace..."
+                    />
+                  </div>
+                  <div className="search-results">
+                    {searchResults.map((hit, idx) => (
+                      <button
+                        key={`${hit.path}:${hit.line}:${idx}`}
+                        type="button"
+                        className="search-hit"
+                        onClick={() => openFile(hit.path, hit.line)}
+                      >
+                        <span className="hit-path">
+                          {hit.path}:{hit.line}
+                        </span>
+                        <span className="hit-preview">{hit.preview}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {leftPanel === "git" && (
+                <GitPanel
+                  onOpenFile={(p) => openFile(p)}
+                  onBranchChange={setBranch}
+                  onStatusMessage={setStatusMessage}
                 />
-              </div>
-              <div className="search-results">
-                {searchResults.map((hit, idx) => (
-                  <button
-                    key={`${hit.path}:${hit.line}:${idx}`}
-                    type="button"
-                    className="search-hit"
-                    onClick={() => openFile(hit.path, hit.line)}
-                  >
-                    <span className="hit-path">
-                      {hit.path}:{hit.line}
-                    </span>
-                    <span className="hit-preview">{hit.preview}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
+              )}
 
-          {leftPanel === "git" && (
-            <GitPanel
-              onOpenFile={(p) => openFile(p)}
-              onBranchChange={setBranch}
-              onStatusMessage={setStatusMessage}
+              {leftPanel === "lsp" && (
+                <LspPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  cursor={cursor}
+                  onJumpToLine={(line) =>
+                    setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
+                  }
+                />
+              )}
+
+              {leftPanel === "http" && (
+                <HttpClientPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  onStatusMessage={setStatusMessage}
+                />
+              )}
+
+              {leftPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
+
+              {leftPanel === "debug" && (
+                <DebugPanel
+                  activePath={activeTab?.path ?? null}
+                  cursorLine={cursor.line}
+                  onOpenFileLine={(p, l) => void openFile(p, l)}
+                  onStatusMessage={setStatusMessage}
+                />
+              )}
+
+              {leftPanel === "ai" && (
+                <AiPanel
+                  activePath={activeTab?.path ?? null}
+                  activeContent={activeTab?.content ?? ""}
+                  onApplyCodeToActiveFile={(nextContent) => {
+                    if (!activeTab) return;
+                    setTabs((prev) =>
+                      prev.map((tab) =>
+                        tab.path === activeTab.path ? { ...tab, content: nextContent } : tab,
+                      ),
+                    );
+                    setStatusMessage(
+                      `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
+                    );
+                  }}
+                  onStatusMessage={setStatusMessage}
+                />
+              )}
+            </aside>
+            <div
+              className="side-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              title="Arrastar para redimensionar painel (Ctrl+B para ocultar)"
+              onMouseDown={startSidebarResize}
             />
-          )}
-
-          {leftPanel === "lsp" && (
-            <LspPanel
-              activePath={activeTab?.path ?? null}
-              activeContent={activeTab?.content ?? ""}
-              cursor={cursor}
-              onJumpToLine={(line) =>
-                setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
-              }
-            />
-          )}
-
-          {leftPanel === "http" && (
-            <HttpClientPanel
-              activePath={activeTab?.path ?? null}
-              activeContent={activeTab?.content ?? ""}
-              onStatusMessage={setStatusMessage}
-            />
-          )}
-
-          {leftPanel === "db" && <DbPanel onStatusMessage={setStatusMessage} />}
-
-          {leftPanel === "debug" && (
-            <DebugPanel
-              activePath={activeTab?.path ?? null}
-              cursorLine={cursor.line}
-              onOpenFileLine={(p, l) => void openFile(p, l)}
-              onStatusMessage={setStatusMessage}
-            />
-          )}
-
-          {leftPanel === "ai" && (
-            <AiPanel
-              activePath={activeTab?.path ?? null}
-              activeContent={activeTab?.content ?? ""}
-              onApplyCodeToActiveFile={(nextContent) => {
-                if (!activeTab) return;
-                setTabs((prev) =>
-                  prev.map((tab) =>
-                    tab.path === activeTab.path ? { ...tab, content: nextContent } : tab,
-                  ),
-                );
-                setStatusMessage(
-                  `Patch CreatingJ AI aplicado em ${activeTab.path} (Ctrl+S para salvar)`,
-                );
-              }}
-              onStatusMessage={setStatusMessage}
-            />
-          )}
-        </aside>
+          </>
+        ) : null}
 
         <main className="editor-workspace">
           <div className="tabs-bar">
@@ -623,6 +709,14 @@ export function App() {
                     key={tab.path}
                     className={`editor-tab ${isActive ? "is-active" : ""}`}
                     onClick={() => setActivePath(tab.path)}
+                    onAuxClick={(e) => {
+                      if (e.button === 1) {
+                        e.preventDefault();
+                        if (splitPath === tab.path) setSplitPath(null);
+                        closeTab(tab.path);
+                      }
+                    }}
+                    title={tab.path}
                   >
                     <span>{fileName}</span>
                     {isDirty ? <span className="dirty-dot" /> : null}
