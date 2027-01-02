@@ -3,7 +3,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  FileCode2,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { FileEntry } from "../bridge/ideClient";
+import { FileTypeIcon } from "../utils/fileIcons";
 
 interface FileTreeProps {
   entries: FileEntry[];
@@ -23,23 +23,6 @@ interface FileTreeProps {
   onCreateDir: (path: string) => Promise<void>;
   onRenamePath: (fromPath: string, toPath: string) => Promise<void>;
   onDeletePath: (path: string) => Promise<void>;
-}
-
-function fileBadge(name: string): { label: string; tone: string } | null {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".rs")) return { label: "RS", tone: "rust" };
-  if (lower.endsWith(".tsx") || lower.endsWith(".ts")) return { label: "TS", tone: "ts" };
-  if (lower.endsWith(".jsx") || lower.endsWith(".js")) return { label: "JS", tone: "js" };
-  if (lower.endsWith(".py")) return { label: "PY", tone: "py" };
-  if (lower.endsWith(".java")) return { label: "JV", tone: "java" };
-  if (lower.endsWith(".go")) return { label: "GO", tone: "go" };
-  if (lower.endsWith(".sql") || lower.endsWith(".sqlite")) return { label: "SQL", tone: "sql" };
-  if (lower.endsWith(".http")) return { label: "HTTP", tone: "http" };
-  if (lower.endsWith(".json") || lower.endsWith(".toml") || lower.endsWith(".yaml") || lower.endsWith(".yml")) {
-    return { label: "CFG", tone: "cfg" };
-  }
-  if (lower.endsWith(".md")) return { label: "MD", tone: "md" };
-  return null;
 }
 
 export function FileTree({
@@ -254,7 +237,6 @@ export function FileTree({
           const isCollapsed = collapsedDirs.has(entry.path);
           const isActive = entry.path === activePath || entry.path === selectedPath;
           const isDirty = dirtyPaths.has(entry.path);
-          const badge = entry.is_dir ? null : fileBadge(entry.name);
 
           return (
             <button
@@ -280,17 +262,15 @@ export function FileTree({
                   )
                 ) : null}
               </span>
-              <span className="tree-icon">
+              <span className={`tree-icon ${entry.is_dir ? "is-folder" : ""}`}>
                 {entry.is_dir ? (
                   isCollapsed ? (
                     <Folder size={14} />
                   ) : (
                     <FolderOpen size={14} />
                   )
-                ) : badge ? (
-                  <span className={`file-ext-badge is-${badge.tone}`}>{badge.label}</span>
                 ) : (
-                  <FileCode2 size={14} />
+                  <FileTypeIcon name={entry.name} size={15} />
                 )}
               </span>
               <span className="tree-label">{entry.name}</span>

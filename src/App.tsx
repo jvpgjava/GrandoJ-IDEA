@@ -4,6 +4,7 @@ import {
   Braces,
   Bug,
   ChevronDown,
+  ChevronRight,
   Columns2,
   Command,
   Database,
@@ -66,6 +67,7 @@ import {
   toggleBookmarkEntry,
   type EditorBookmark,
 } from "./utils/bookmarks";
+import { findActiveSymbolBreadcrumb } from "./utils/breadcrumbs";
 import {
   filterQuickActions,
   isLineJumpQuery,
@@ -73,6 +75,7 @@ import {
   stepSelectedIndex,
   type PaletteQuickAction,
 } from "./utils/commandPalette";
+import { FileTypeIcon, projectAvatarStyle, projectInitials } from "./utils/fileIcons";
 import { detectLanguageLabel } from "./utils/languages";
 import { isValidIdentifier, replaceWholeWordInText } from "./utils/renameSymbol";
 import { computeLineDiffMarkers, mergeLineMarkers } from "./utils/vcsGutter";
@@ -150,6 +153,7 @@ export function App() {
   const [paletteSelectedIndex, setPaletteSelectedIndex] = useState(0);
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
   const [quickSymbols, setQuickSymbols] = useState<DocumentSymbolItem[]>([]);
+  const [activeFileSymbols, setActiveFileSymbols] = useState<DocumentSymbolItem[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
   const [launchConfigs, setLaunchConfigs] = useState<DapLaunchConfig[]>([]);
   const [selectedRunConfigId, setSelectedRunConfigId] = useState<string>("");
@@ -589,6 +593,33 @@ export function App() {
       setQuickSymbols([]);
     }
   }, [paletteOpen, paletteQuery, activeTab, settings?.lite_mode]);
+
+  useEffect(() => {
+    if (!activeTab || settings?.lite_mode) {
+      setActiveFileSymbols([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void ideClient
+        .getDocumentOutline(activeTab.path, activeTab.content)
+        .then((list) => {
+          if (!cancelled) setActiveFileSymbols(list);
+        })
+        .catch(() => {
+          if (!cancelled) setActiveFileSymbols([]);
+        });
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, settings?.lite_mode]);
+
+  const activeSymbolBreadcrumb = useMemo(
+    () => findActiveSymbolBreadcrumb(activeFileSymbols, cursor.line),
+    [activeFileSymbols, cursor.line],
+  );
 
   useEffect(() => {
     if (tabs.length === 0 || settings?.lite_mode) {
@@ -1453,7 +1484,12 @@ export function App() {
             }}
             title="GrandoJ-IDEA — Abrir outra pasta / workspace"
           >
-            <span className="brand-badge">GJ</span>
+            <span
+              className="brand-badge"
+              style={projectAvatarStyle(workspace?.name ?? "GrandoJ-IDEA")}
+            >
+              {projectInitials(workspace?.name ?? "GrandoJ-IDEA")}
+            </span>
             <span>{workspace?.name ?? "GrandoJ-IDEA"}</span>
             <ChevronDown size={13} />
           </button>
@@ -1857,6 +1893,7 @@ export function App() {
                     }}
                     title={tab.path}
                   >
+                    <FileTypeIcon name={fileName} size={14} />
                     <span>{fileName}</span>
                     {isDirty ? <span className="dirty-dot" /> : null}
                     <button
@@ -1924,7 +1961,7 @@ export function App() {
 
           {activeTab ? (
             <>
-              <div className="breadcrumbs-bar">
+              <div className="breadcrumbs-bar" aria-label="Caminho de navegação">
                 <button
                   type="button"
                   className="crumb-btn"
@@ -1937,11 +1974,36 @@ export function App() {
                 >
                   {workspace?.name ?? "workspace"}
                 </button>
-                {activeTab.path.split("/").map((segment, idx) => (
-                  <span key={`${segment}-${idx}`} className="crumb-segment">
-                    / {segment}
-                  </span>
-                ))}
+                {activeTab.path.split("/").map((segment, idx, all) => {
+                  const isLast = idx === all.length - 1;
+                  return (
+                    <span
+                      key={`${segment}-${idx}`}
+                      className={`crumb-segment ${isLast ? "is-file" : ""}`}
+                    >
+                      <ChevronRight size={12} className="crumb-sep" />
+                      {isLast ? <FileTypeIcon name={segment} size={13} /> : null}
+                      <span>{segment}</span>
+                    </span>
+                  );
+                })}
+                {activeSymbolBreadcrumb ? (
+                  <button
+                    type="button"
+                    className="crumb-btn is-symbol"
+                    onClick={() => {
+                      setJumpToLine((prev) => ({
+                        line: activeSymbolBreadcrumb.line,
+                        seq: (prev?.seq ?? 0) + 1,
+                      }));
+                    }}
+                    title={`Ir para ${activeSymbolBreadcrumb.name} (linha ${activeSymbolBreadcrumb.line})`}
+                  >
+                    <ChevronRight size={12} className="crumb-sep" />
+                    <Braces size={12} />
+                    <span>{activeSymbolBreadcrumb.name}</span>
+                  </button>
+                ) : null}
               </div>
               <div className={`editor-container ${splitTab ? "is-split" : ""}`}>
                 <div className="editor-pane">
@@ -2379,7 +2441,10 @@ export function App() {
                             setPaletteOpen(false);
                           }}
                         >
-                          <span>{file.name}</span>
+                          <span className="palette-main-label">
+                            <FileTypeIcon name={file.name} size={14} />
+                            <span>{file.name}</span>
+                          </span>
                           <span className="palette-sub">{file.path}</span>
                         </button>
                       ))}
