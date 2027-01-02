@@ -47,6 +47,14 @@ pub struct TodoItem {
     pub text: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameSymbolResult {
+    pub old_name: String,
+    pub new_name: String,
+    pub files_updated: Vec<String>,
+    pub replacements: usize,
+}
+
 /// Resolve um caminho relativo garantindo que ele permaneça dentro da raiz do workspace.
 pub fn resolve_workspace_path(root: &Path, relative: &str) -> Result<PathBuf, CoreError> {
     let rel_path = Path::new(relative);
@@ -486,6 +494,111 @@ pub fn scan_todos(root: &Path, limit: usize) -> Result<Vec<TodoItem>, CoreError>
     Ok(items)
 }
 
+fn is_valid_ident(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    chars.all(is_ident_char)
+}
+
+/// Renomeia um identificador por palavra inteira em todo o workspace respeitando `.gitignore` e ignorando `.env*`.
+pub fn rename_symbol_in_workspace(
+    root: &Path,
+    old_name: &str,
+    new_name: &str,
+) -> Result<RenameSymbolResult, CoreError> {
+    let old_sym = old_name.trim();
+    let new_sym = new_name.trim();
+    if !is_valid_ident(old_sym) || !is_valid_ident(new_sym) {
+        return Err(CoreError::InvalidPath(
+            "nome de símbolo inválido para rename".to_string(),
+        ));
+    }
+    if old_sym == new_sym {
+        return Ok(RenameSymbolResult {
+            old_name: old_sym.to_string(),
+            new_name: new_sym.to_string(),
+            files_updated: Vec::new(),
+            replacements: 0,
+        });
+    }
+
+    let mut files_updated = Vec::new();
+    let mut replacements = 0usize;
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build();
+
+    for result in walker {
+        let entry = match result {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            continue;
+        }
+        if entry.metadata().map(|m| m.len() > MAX_READ_BYTES as u64).unwrap_or(true) {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(root) {
+            Ok(p) => p.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        if is_sensitive_env_path(&rel) {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+
+        let mut file_count = 0usize;
+        let mut out = String::with_capacity(text.len());
+        let mut search_from = 0usize;
+        while let Some(rel_idx) = text[search_from..].find(old_sym) {
+            let start = search_from + rel_idx;
+            let end = start + old_sym.len();
+            let prev_ok = text[..start]
+                .chars()
+                .next_back()
+                .map(|c| !is_ident_char(c))
+                .unwrap_or(true);
+            let next_ok = text[end..]
+                .chars()
+                .next()
+                .map(|c| !is_ident_char(c))
+                .unwrap_or(true);
+
+            if prev_ok && next_ok {
+                out.push_str(&text[search_from..start]);
+                out.push_str(new_sym);
+                file_count += 1;
+            } else {
+                out.push_str(&text[search_from..end]);
+            }
+            search_from = end;
+        }
+        if file_count > 0 {
+            out.push_str(&text[search_from..]);
+            fs::write(entry.path(), out)?;
+            files_updated.push(rel);
+            replacements += file_count;
+        }
+    }
+
+    Ok(RenameSymbolResult {
+        old_name: old_sym.to_string(),
+        new_name: new_sym.to_string(),
+        files_updated,
+        replacements,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -596,6 +709,32 @@ mod tests {
         assert_eq!(todos[0].text, "conectar lsp");
         assert_eq!(todos[1].tag, "FIXME");
         assert_eq!(todos[1].text, "validar erro");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renames_symbol_across_workspace_without_touching_substrings_or_env() {
+        let dir = make_temp_dir("rename_sym");
+        write_file(
+            &dir,
+            "src/lib.rs",
+            "pub fn take() {}\nfn intake() {}\nfn call() { take(); }\n",
+        )
+        .expect("write lib");
+        write_file(&dir, "src/main.rs", "fn run() { take(); }\n").expect("write main");
+        write_file(&dir, ".env", "TOKEN=take\n").expect("write env");
+
+        let res = rename_symbol_in_workspace(&dir, "take", "acquire").expect("rename");
+        assert_eq!(res.replacements, 3);
+        assert_eq!(res.files_updated.len(), 2);
+        let lib_after = fs::read_to_string(dir.join("src/lib.rs")).expect("read lib");
+        assert!(lib_after.contains("pub fn acquire()"));
+        assert!(lib_after.contains("fn intake()"));
+        assert!(lib_after.contains("acquire();"));
+        let env_after = fs::read_to_string(dir.join(".env")).expect("read env");
+        assert_eq!(env_after, "TOKEN=take\n");
+        assert!(rename_symbol_in_workspace(&dir, "take", "123bad").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

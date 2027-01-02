@@ -224,6 +224,7 @@ interface CodeEditorProps {
   onGotoDefinition?: (path: string, line: number) => void;
   onToggleBreakpoint?: (line: number) => void;
   onFindUsages?: (symbol: string) => void;
+  onRequestRenameSymbol?: (symbol: string) => void;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -247,6 +248,7 @@ export function CodeEditor({
   onGotoDefinition,
   onToggleBreakpoint,
   onFindUsages,
+  onRequestRenameSymbol,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -257,6 +259,7 @@ export function CodeEditor({
     onGotoDefinition,
     onToggleBreakpoint,
     onFindUsages,
+    onRequestRenameSymbol,
   });
   callbacksRef.current = {
     onChange,
@@ -265,6 +268,7 @@ export function CodeEditor({
     onGotoDefinition,
     onToggleBreakpoint,
     onFindUsages,
+    onRequestRenameSymbol,
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
@@ -459,6 +463,26 @@ export function CodeEditor({
             const symbol = selected.trim();
             if (symbol) {
               callbacksRef.current.onFindUsages(symbol);
+            }
+            return true;
+          },
+        },
+        {
+          key: "Shift-F6",
+          run: (view) => {
+            if (!callbacksRef.current.onRequestRenameSymbol) return false;
+            const head = view.state.selection.main.head;
+            const wordRange = view.state.wordAt(head);
+            const selected =
+              view.state.selection.main.empty && wordRange
+                ? view.state.sliceDoc(wordRange.from, wordRange.to)
+                : view.state.sliceDoc(
+                    view.state.selection.main.from,
+                    view.state.selection.main.to,
+                  );
+            const symbol = selected.trim();
+            if (symbol) {
+              callbacksRef.current.onRequestRenameSymbol(symbol);
             }
             return true;
           },

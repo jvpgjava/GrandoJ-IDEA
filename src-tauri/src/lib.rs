@@ -12,7 +12,9 @@ use grandoj_lsp::{
     LspServerStatus, LspSessionManager,
 };
 use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
-use grandoj_vfs::{FileContent, FileEntry, SearchMatch, TodoItem, UsageMatch};
+use grandoj_vfs::{
+    FileContent, FileEntry, RenameSymbolResult, SearchMatch, TodoItem, UsageMatch,
+};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Emitter, State};
@@ -237,6 +239,17 @@ fn scan_workspace_todos(
 ) -> Result<Vec<TodoItem>, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_vfs::scan_todos(&root, limit.unwrap_or(200)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rename_workspace_symbol(
+    old_name: String,
+    new_name: String,
+    state: State<'_, AppState>,
+) -> Result<RenameSymbolResult, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    ensure_trusted(&state, &root)?;
+    grandoj_vfs::rename_symbol_in_workspace(&root, &old_name, &new_name).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -751,6 +764,7 @@ pub fn run() {
             search_workspace,
             find_symbol_usages,
             scan_workspace_todos,
+            rename_workspace_symbol,
             git_status,
             git_diff,
             git_file_line_markers,
