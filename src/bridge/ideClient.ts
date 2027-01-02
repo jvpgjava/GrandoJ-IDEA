@@ -485,6 +485,14 @@ export const ideClient = {
     return maxDepth ? all.filter((e) => e.depth <= maxDepth) : all;
   },
 
+  async getWorkspaceStamp(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("get_workspace_stamp");
+    }
+    const keys = [...mockFiles.keys()].sort().join(",");
+    return `${mockFiles.size}:${keys.length}:${mockGitStatus.branch}:${mockGitStatus.changes.length}`;
+  },
+
   async findFiles(query: string, limit = 50): Promise<FileEntry[]> {
     if (isTauriRuntime()) {
       return invoke<FileEntry[]>("find_workspace_files", { query, limit });

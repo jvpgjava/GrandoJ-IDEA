@@ -599,6 +599,60 @@ pub fn rename_symbol_in_workspace(
     })
 }
 
+/// Gera uma assinatura rápida de modificação do workspace (árvore + `.git/HEAD`/`index`)
+/// para o auto-refresh leve da árvore e status Git sem dependências nativas extras.
+pub fn compute_workspace_stamp(root: &Path) -> Result<String, CoreError> {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+
+    let mut count: u64 = 0;
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .max_depth(Some(8))
+        .filter_entry(|entry| entry.file_name() != ".git" && entry.file_name() != "target" && entry.file_name() != "node_modules")
+        .build();
+
+    for result in walker {
+        let Ok(entry) = result else {
+            continue;
+        };
+        count += 1;
+        if count > MAX_TREE_ENTRIES as u64 {
+            break;
+        }
+        if let Ok(rel) = entry.path().strip_prefix(root) {
+            mix(rel.to_string_lossy().as_bytes());
+        }
+        if let Ok(meta) = entry.metadata() {
+            mix(&meta.len().to_le_bytes());
+            if let Ok(modified) = meta.modified()
+                && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+            {
+                mix(&dur.as_nanos().to_le_bytes());
+            }
+        }
+    }
+
+    for git_file in [".git/HEAD", ".git/index"] {
+        let p = root.join(git_file);
+        if let Ok(meta) = fs::metadata(p)
+            && let Ok(modified) = meta.modified()
+            && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+        {
+            mix(git_file.as_bytes());
+            mix(&dur.as_nanos().to_le_bytes());
+        }
+    }
+
+    Ok(format!("{count:x}:{hash:016x}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,6 +789,18 @@ mod tests {
         let env_after = fs::read_to_string(dir.join(".env")).expect("read env");
         assert_eq!(env_after, "TOKEN=take\n");
         assert!(rename_symbol_in_workspace(&dir, "take", "123bad").is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workspace_stamp_changes_when_files_are_created() {
+        let dir = make_temp_dir("stamp");
+        write_file(&dir, "a.rs", "fn a() {}\n").expect("write a");
+        let s1 = compute_workspace_stamp(&dir).expect("stamp 1");
+        write_file(&dir, "b.rs", "fn b() {}\n").expect("write b");
+        let s2 = compute_workspace_stamp(&dir).expect("stamp 2");
+        assert_ne!(s1, s2);
 
         let _ = fs::remove_dir_all(&dir);
     }

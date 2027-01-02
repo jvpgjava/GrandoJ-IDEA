@@ -2399,4 +2399,34 @@ body,
   background: var(--bg-hover);
 }
 
+/* Sticky Scroll Header (OpenIDEA style) */
+.editor-host {
+  position: relative;
+}
+
+.cm-sticky-scroll {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 10px;
+  z-index: 4;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 54px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-island) 94%, var(--bg-elevated));
+  color: var(--text);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-sticky-scroll:hover {
+  background: var(--bg-elevated);
+}
+
 

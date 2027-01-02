@@ -639,6 +639,45 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (settings?.lite_mode) return;
+    let active = true;
+    let lastStamp = "";
+
+    const checkStamp = async (forceRefresh = false) => {
+      try {
+        const nextStamp = await ideClient.getWorkspaceStamp();
+        if (!active) return;
+        if (lastStamp && nextStamp !== lastStamp) {
+          const [tree, git] = await Promise.all([
+            ideClient.listTree(),
+            ideClient.gitStatus().catch(() => null),
+          ]);
+          if (!active) return;
+          setEntries(tree);
+          if (git?.is_repo && git.branch) {
+            setBranch(git.branch);
+          }
+        } else if (forceRefresh && !lastStamp) {
+          lastStamp = nextStamp;
+        }
+        lastStamp = nextStamp;
+      } catch {
+        // ignore transient watcher errors
+      }
+    };
+
+    void checkStamp(true);
+    const onFocus = () => void checkStamp(false);
+    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => void checkStamp(false), 4000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(timer);
+    };
+  }, [settings?.lite_mode, workspace?.root_path]);
+
   const toggleBreakpointAtLine = useCallback(async (targetPath: string, line: number) => {
     try {
       const updated = await ideClient.dapToggleBreakpoint(targetPath, line);
