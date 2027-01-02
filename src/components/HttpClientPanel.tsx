@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   ideClient,
   type HttpHeaderPair,
+  type HttpRequestSpec,
   type HttpResponsePayload,
 } from "../bridge/ideClient";
 
@@ -21,6 +22,8 @@ export function HttpClientPanel({
   const [url, setUrl] = useState("https://api.github.com");
   const [headersRaw, setHeadersRaw] = useState("Accept: application/json");
   const [body, setBody] = useState("");
+  const [httpCollection, setHttpCollection] = useState<HttpRequestSpec[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState(0);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<HttpResponsePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +39,13 @@ export function HttpClientPanel({
         return { name: line.slice(0, idx).trim(), value: line.slice(idx + 1).trim() };
       })
       .filter((item): item is HttpHeaderPair => item !== null && item.name.length > 0);
+
+  const applySpec = (spec: HttpRequestSpec) => {
+    setMethod(spec.method);
+    setUrl(spec.url);
+    setHeadersRaw(spec.headers.map((h) => `${h.name}: ${h.value}`).join("\n"));
+    setBody(spec.body);
+  };
 
   const handleSend = async () => {
     setLoading(true);
@@ -64,12 +74,11 @@ export function HttpClientPanel({
       setError("Nenhuma requisição válida encontrada no arquivo atual.");
       return;
     }
-    const first = parsed[0];
-    setMethod(first.method);
-    setUrl(first.url);
-    setHeadersRaw(first.headers.map((h) => `${h.name}: ${h.value}`).join("\n"));
-    setBody(first.body);
+    setHttpCollection(parsed);
+    setSelectedIdx(0);
+    applySpec(parsed[0]);
     setError(null);
+    onStatusMessage(`${parsed.length} requisição(ões) carregada(s) do .http`);
   };
 
   return (
@@ -81,7 +90,7 @@ export function HttpClientPanel({
             type="button"
             className="mini-btn"
             onClick={() => void loadFromActiveHttpFile()}
-            title="Importar primeira requisição do arquivo .http aberto"
+            title="Importar requisições do arquivo .http aberto"
           >
             <FileUp size={11} /> Importar .http
           </button>
@@ -89,6 +98,23 @@ export function HttpClientPanel({
       </div>
 
       <div className="http-form">
+        {httpCollection.length > 1 ? (
+          <select
+            aria-label="Selecionar requisição .http"
+            value={selectedIdx}
+            onChange={(e) => {
+              const idx = Number(e.target.value);
+              setSelectedIdx(idx);
+              if (httpCollection[idx]) applySpec(httpCollection[idx]);
+            }}
+          >
+            {httpCollection.map((item, idx) => (
+              <option key={`${item.name}-${idx}`} value={idx}>
+                {item.name || item.url} ({item.method})
+              </option>
+            ))}
+          </select>
+        ) : null}
         <div className="http-url-row">
           <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Método HTTP">
             <option value="GET">GET</option>

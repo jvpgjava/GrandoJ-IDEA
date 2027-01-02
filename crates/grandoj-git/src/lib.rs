@@ -343,6 +343,24 @@ pub fn push_remote(root: &Path) -> Result<String, CoreError> {
     run_git(root, &["push"])
 }
 
+/// Retorna estatísticas e patch de um commit específico (`git show --stat --patch`).
+pub fn show_commit(root: &Path, hash: &str) -> Result<String, CoreError> {
+    let clean = hash.trim();
+    if clean.is_empty()
+        || clean.len() > 64
+        || !clean.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return Err(CoreError::InvalidPath("hash de commit inválido".into()));
+    }
+    let output = run_git(root, &["show", "--stat", "--patch", clean])?;
+    if output.len() > 32_768 {
+        let truncated: String = output.chars().take(32_768).collect();
+        Ok(format!("{truncated}\n... [diff truncado em 32KB]"))
+    } else {
+        Ok(output)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +424,11 @@ mod tests {
         let log = recent_commits(&dir, 10).expect("log");
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].subject, "feat: add hello");
+
+        let commit_detail = show_commit(&dir, &log[0].short_hash).expect("show commit");
+        assert!(commit_detail.contains("feat: add hello"));
+        assert!(commit_detail.contains("+linha 1"));
+        assert!(show_commit(&dir, "--malicious-flag").is_err());
 
         checkout_branch(&dir, "feature/test", true).expect("checkout -b");
         let branches = list_branches(&dir).expect("branches");

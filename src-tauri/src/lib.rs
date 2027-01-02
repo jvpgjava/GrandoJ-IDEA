@@ -299,6 +299,12 @@ fn git_push(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn git_show_commit(hash: String, state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_git::show_commit(&root, &hash).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn discover_workspace_tasks(state: State<'_, AppState>) -> Result<Vec<DiscoveredTask>, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     Ok(grandoj_terminal::discover_tasks(&root))
@@ -725,6 +731,7 @@ pub fn run() {
             git_fetch,
             git_pull,
             git_push,
+            git_show_commit,
             discover_workspace_tasks,
             discover_workspace_tests,
             pty_spawn,

@@ -84,6 +84,10 @@ export function App() {
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
   const [runTrigger, setRunTrigger] = useState<{ task: DiscoveredTask; seq: number } | null>(null);
+  const [diagCounts, setDiagCounts] = useState<{ errors: number; warnings: number }>({
+    errors: 0,
+    warnings: 0,
+  });
   const [statusMessage, setStatusMessage] = useState("Pronto");
   const lastShiftTapRef = useRef<number>(0);
 
@@ -366,6 +370,29 @@ export function App() {
       .then(setQuickFiles)
       .catch(() => setQuickFiles([]));
   }, [paletteOpen, paletteQuery]);
+
+  useEffect(() => {
+    if (!activeTab || settings?.lite_mode) {
+      setDiagCounts({ errors: 0, warnings: 0 });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void ideClient
+        .getFileDiagnostics(activeTab.path, activeTab.content)
+        .then((items) => {
+          if (cancelled) return;
+          const errors = items.filter((d) => d.severity === "error").length;
+          const warnings = items.filter((d) => d.severity === "warning").length;
+          setDiagCounts({ errors, warnings });
+        })
+        .catch(() => {});
+    }, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab?.path, activeTab?.content, settings?.lite_mode]);
 
   useEffect(() => {
     if (!settings?.auto_save || !activeTab || activeTab.content === activeTab.savedContent) {
@@ -997,6 +1024,19 @@ export function App() {
           >
             {settings?.lite_mode ? "Modo Lite ON" : "Modo Padrão"}
           </button>
+          {activeTab ? (
+            <button
+              type="button"
+              className={`status-btn status-diag ${diagCounts.errors > 0 ? "has-errors" : ""}`}
+              onClick={() => {
+                setLeftPanel("lsp");
+                setSidebarOpen(true);
+              }}
+              title="Abrir painel Estrutura & LSP / Diagnósticos"
+            >
+              {diagCounts.errors} err · {diagCounts.warnings} warn
+            </button>
+          ) : null}
         </div>
         <div className="status-right">
           {activeTab ? (

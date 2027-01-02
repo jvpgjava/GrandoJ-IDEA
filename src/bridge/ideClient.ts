@@ -655,6 +655,13 @@ export const ideClient = {
     return "[preview] push concluído";
   },
 
+  async gitShowCommit(hash: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("git_show_commit", { hash });
+    }
+    return `commit ${hash}\nAuthor: João Vitor Prestes Grando\n\n README.md | 2 +-\n+ GrandoJ-IDEA workspace commit preview`;
+  },
+
   async discoverTasks(): Promise<DiscoveredTask[]> {
     if (isTauriRuntime()) {
       return invoke<DiscoveredTask[]>("discover_workspace_tasks");
