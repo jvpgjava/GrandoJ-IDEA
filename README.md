@@ -21,7 +21,7 @@ O **GrandoJ-IDEA** nasce como uma reescrita limpa e do zero de uma IDE desktop i
 
 O projeto é criado e mantido por **João Vitor Prestes Grando**.
 
-> **Estado do projeto:** em desenvolvimento ativo por etapas (`v0.1.0-dev`). Cada funcionalidade está sendo construída de forma incremental, testada e validada antes de avançar para a próxima fase.
+> **Estado do projeto:** release **`v0.1.0`** pronta para uso desktop (Linux, Windows e macOS via GitHub Actions). Todas as camadas principais estão implementadas, testadas e validadas no navegador e workspace Rust.
 
 ---
 
@@ -31,17 +31,17 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 
 | Camada / Crate | Tecnologia | Responsabilidade |
 | --- | --- | --- |
-| `crates/grandoj-core` | Rust | Configurações da IDE, perfis de atalho (IntelliJ/Vim/Híbrido), temas e metadados de workspace |
-| `crates/grandoj-vfs` | Rust (`ignore`) | Árvore de arquivos respeitando `.gitignore`, leitura/escrita segura e busca universal no projeto |
-| `crates/grandoj-git` | Rust | Status, diff colorido, stage/unstage, discard, stash, fetch/pull/push, commit, branches e histórico recente |
+| `crates/grandoj-core` | Rust | Configurações da IDE, perfis de atalho (IntelliJ/Vim/Híbrido), 5 temas OpenIDEA e metadados de workspace |
+| `crates/grandoj-vfs` | Rust (`ignore`) | Árvore de arquivos respeitando `.gitignore`, stamp watcher leve, Find Usages, Rename, TODO scanner e máscara `.env` |
+| `crates/grandoj-git` | Rust | Status, diff colorido, VCS gutter por linha (`-U0`), stage/unstage, discard, stash, fetch/pull/push, commit, branches e log recente |
 | `crates/grandoj-terminal` | Rust (`tokio` + `portable-pty`) | Sessões PTY interativas (`@xterm/xterm`), descoberta de tarefas e Test Runner integrado |
-| `crates/grandoj-lsp` | Rust (`serde_json`) | Gerenciador LSP persistente (`didOpen`/`didChange`), autocomplete, diagnósticos, hover e Go-to-Definition (`F12`) |
+| `crates/grandoj-lsp` | Rust (`serde_json`) | Gerenciador LSP persistente (`didOpen`/`didChange`), autocomplete, diagnósticos, hover inline e Go-to-Definition (`F12`) |
 | `crates/grandoj-dap` | Rust (`serde_json`) | Depurador Debug Adapter Protocol (`codelldb`, `debugpy`, `dlv`, `netcoredbg`), breakpoints e `.grandoj/launch.json` |
 | `crates/grandoj-http` | Rust (`reqwest`) | Parser `.http` e cliente HTTP assíncrono com formatação automática de JSON |
 | `crates/grandoj-db` | Rust (`rusqlite` bundled) | Cliente SQLite integrado para listar tabelas, schemas e executar consultas SQL |
 | `crates/grandoj-ai` | Rust (`reqwest` + `sha2`) | **CreatingJ AI** com login **OAuth PKCE S256**, refresh token, `/api/v1` SSE e redação de segredos |
 | `src-tauri/` | Tauri v2 + Rust | Ponte desktop nativa (IPC), Workspace Trust, diálogos nativos de pasta e empacotamento multiplataforma |
-| `src/` | React 19 + TypeScript + CodeMirror 6 | Tema **Islands Dark/Light**, Split Editor, `@xterm/xterm`, Vim mode, Debug/HTTP/SQLite, CreatingJ AI Diff Apply, `Ctrl+K` e `Ctrl+,` |
+| `src/` | React 19 + TypeScript + CodeMirror 6 | Visual **OpenIDEA Islands** (5 temas), Split Editor, Code Vision, Sticky Scroll, Bookmarks, Structure, Problemas e CreatingJ AI Diff Apply |
 
 ---
 
@@ -56,7 +56,8 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 - [x] **Etapa 7 — LSP Persistente & Inteligência de Código (`grandoj-lsp`)**: sessões stdio persistentes sem download automático, autocomplete, diagnósticos em tempo real, hover, outline e `F12` Go-to-Definition.
 - [x] **Etapa 8 — HTTP Client, SQLite & Depurador DAP (`grandoj-http`, `grandoj-db`, `grandoj-dap`)**: cliente `.http`, navegador SQLite embutido e depurador DAP com breakpoints clicáveis, call stack e variáveis.
 - [x] **Etapa 9 — Integração CreatingJ AI PKCE & Diff Apply (`grandoj-ai`)**: autenticação OAuth PKCE loopback (`127.0.0.1`), renovação automática de token, stream SSE `/api/v1`, proteção contra vazamento de segredos e preview de diff + aplicação no arquivo ativo.
-- [x] **Etapa 10 — Produtividade & Ergonomia Islands (`src/` + `grandoj-core`)**: barra lateral redimensionável e recolhível (`Ctrl+B` / `Alt+1`), `Shift+Shift` (Search Everywhere), `Ctrl+G` / `:linha`, busca/substituição (`Ctrl+F` / `Ctrl+H`), code folding, reabertura de aba (`Ctrl+Shift+T`), botão **Executar** na toolbar e switcher de **Projetos Recentes**.
+- [x] **Etapa 10 — Produtividade & Ergonomia Islands (`src/` + `grandoj-core`)**: barra lateral redimensionável e recolhível (`Ctrl+B` / `Alt+1`), `Shift+Shift` (Search Everywhere), `Ctrl+G` / `:linha`, busca/substituição (`Ctrl+F` / `Ctrl+H`), code folding, reabertura de aba (`Ctrl+Shift+T`), seletor Run/Debug na toolbar e switcher de **Projetos Recentes**.
+- [x] **Etapa 11 — Paridade OpenIDEA (`v0.1.0`)**: 5 temas completos (Islands Dark/Light, High Contrast, Solarized Dark/Light), calha compacta com breakpoints inline + VCS Diff Gutter, Code Vision (`X usos`), Hover LSP inline, Find Usages (`Alt+F7`), TODO scanner, Problemas (`Alt+6`), Structure (`Alt+7`), Rename Symbol (`Shift+F6`), Bookmarks (`F11` / `Shift+F11`), guias de indentação, Sticky Scroll e auto-refresh leve do workspace.
 
 ---
 
