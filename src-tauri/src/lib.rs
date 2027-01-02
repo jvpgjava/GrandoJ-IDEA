@@ -1,4 +1,12 @@
-use grandoj_ai::{AiReplyResult, ConversationSummary, CreatingJConfig, SystemStatusResponse};
+use grandoj_ai::agent::{
+    AgentProposal, AgentRunRequest, AgentRunResponse, CliHealthInfo, LocalExecutionResult,
+};
+use grandoj_ai::attachments::{AiAttachment, ReadAttachmentOutcome};
+use grandoj_ai::{
+    AiReplyResult, AiStreamChunkPayload, AssistantMode, ConversationHistoryResponse,
+    ConversationSummary, CreatingJConfig, CreatingJProject, RoutingPreference, SendMessageOptions,
+    SystemStatusResponse, UsageResponse,
+};
 use grandoj_core::{
     CoreError, IdeSettings, RecentWorkspacesStore, WorkspaceInfo, WorkspaceTrustStore,
     load_json_or_default, save_json_atomic,
@@ -15,8 +23,10 @@ use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
 use grandoj_vfs::{
     FileContent, FileEntry, RenameSymbolResult, SearchMatch, TodoItem, UsageMatch,
 };
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, State};
 
 pub struct AppState {
@@ -25,6 +35,7 @@ pub struct AppState {
     pub trust_store: Mutex<WorkspaceTrustStore>,
     pub recent_workspaces: Mutex<RecentWorkspacesStore>,
     pub ai_config: Mutex<CreatingJConfig>,
+    pub ai_cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub pty_manager: PtyManager,
     pub lsp_manager: LspSessionManager,
     pub dap_manager: DapSessionManager,
@@ -58,6 +69,7 @@ impl Default for AppState {
             trust_store: Mutex::new(trust_store),
             recent_workspaces: Mutex::new(recent_workspaces),
             ai_config: Mutex::new(ai_config),
+            ai_cancel_flags: Mutex::new(HashMap::new()),
             pty_manager: PtyManager::default(),
             lsp_manager: LspSessionManager::default(),
             dap_manager: DapSessionManager::default(),
@@ -567,6 +579,17 @@ async fn execute_http_request(spec: HttpRequestSpec) -> Result<HttpResponsePaylo
         .map_err(|e| e.to_string())
 }
 
+fn persist_ai_config(state: &State<'_, AppState>, cfg: &CreatingJConfig) -> Result<(), String> {
+    save_json_atomic(&state.config_dir.join("creatingj.json"), cfg).map_err(|e| e.to_string())
+}
+
+fn current_workspace_trust(state: &State<'_, AppState>) -> Result<(PathBuf, bool), String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    let store = state.trust_store.lock().map_err(|e| e.to_string())?;
+    let trusted = store.is_trusted(&root);
+    Ok((root, trusted))
+}
+
 #[tauri::command]
 fn ai_get_config(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
     let cfg = state.ai_config.lock().map_err(|e| e.to_string())?;
@@ -578,12 +601,107 @@ fn ai_save_config(
     config: CreatingJConfig,
     state: State<'_, AppState>,
 ) -> Result<CreatingJConfig, String> {
-    grandoj_ai::validate_base_url(&config.api_base_url).map_err(|e| e.to_string())?;
+    let normalized_url =
+        grandoj_ai::validate_base_url(&config.api_base_url).map_err(|e| e.to_string())?;
     let mut cfg = state.ai_config.lock().map_err(|e| e.to_string())?;
-    *cfg = config.clone();
-    save_json_atomic(&state.config_dir.join("creatingj.json"), &*cfg)
+    let old_url = cfg.api_base_url.trim().trim_end_matches('/').to_string();
+    let mut next = config;
+    next.api_base_url = normalized_url.clone();
+    if old_url != normalized_url {
+        next.access_token.clear();
+        next.refresh_token.clear();
+        next.user_email = None;
+        next.workspace_projects.clear();
+    }
+    *cfg = next.clone();
+    persist_ai_config(&state, &cfg)?;
+    Ok(next)
+}
+
+#[tauri::command]
+async fn ai_login_password(
+    email: String,
+    password: String,
+    state: State<'_, AppState>,
+) -> Result<CreatingJConfig, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let resp = grandoj_ai::login_with_password(&cfg, &email, &password)
+        .await
         .map_err(|e| e.to_string())?;
-    Ok(config)
+
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.access_token = resp.access_token;
+    if !resp.refresh_token.is_empty() {
+        guard.refresh_token = resp.refresh_token;
+    }
+    guard.user_email = Some(resp.email);
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+async fn ai_logout(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    let _ = grandoj_ai::logout_session(&cfg).await;
+
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.access_token.clear();
+    guard.refresh_token.clear();
+    guard.user_email = None;
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn ai_register_consent(state: State<'_, AppState>) -> Result<CreatingJConfig, String> {
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.register_consent();
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn ai_set_assistant_mode(
+    mode: AssistantMode,
+    state: State<'_, AppState>,
+) -> Result<CreatingJConfig, String> {
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.assistant_mode = mode;
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn ai_set_routing_preference(
+    preference: RoutingPreference,
+    state: State<'_, AppState>,
+) -> Result<CreatingJConfig, String> {
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.routing_preference = preference;
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn ai_associate_workspace_project(
+    project: Option<CreatingJProject>,
+    state: State<'_, AppState>,
+) -> Result<CreatingJConfig, String> {
+    let (root, _) = current_workspace_trust(&state)?;
+    let canon = std::fs::canonicalize(&root)
+        .unwrap_or(root)
+        .to_string_lossy()
+        .into_owned();
+    let mut guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+    guard.associate_project(canon, project);
+    persist_ai_config(&state, &guard)?;
+    Ok(guard.clone())
 }
 
 #[tauri::command]
@@ -598,6 +716,17 @@ async fn ai_system_status(state: State<'_, AppState>) -> Result<SystemStatusResp
 }
 
 #[tauri::command]
+async fn ai_usage(state: State<'_, AppState>) -> Result<UsageResponse, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::fetch_usage(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn ai_list_conversations(
     state: State<'_, AppState>,
 ) -> Result<Vec<ConversationSummary>, String> {
@@ -606,6 +735,20 @@ async fn ai_list_conversations(
         guard.clone()
     };
     grandoj_ai::list_conversations(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_get_conversation_history(
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> Result<ConversationHistoryResponse, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::get_conversation_history(&cfg, &conversation_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -626,18 +769,208 @@ async fn ai_create_conversation(
 }
 
 #[tauri::command]
+async fn ai_list_projects(state: State<'_, AppState>) -> Result<Vec<CreatingJProject>, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::list_projects(&cfg)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_create_project(
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<CreatingJProject, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::create_project(&cfg, &name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn ai_send_message(
     conversation_id: String,
     prompt: String,
+    options: Option<SendMessageOptions>,
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AiReplyResult, String> {
     let cfg = {
         let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
         guard.clone()
     };
-    grandoj_ai::send_message_stream(&cfg, &conversation_id, &prompt)
+    let mut opts = options.unwrap_or_default();
+    if opts.project_id.is_none() {
+        let (root, _) = current_workspace_trust(&state)?;
+        let canon = std::fs::canonicalize(&root)
+            .unwrap_or(root)
+            .to_string_lossy()
+            .into_owned();
+        if let Some(proj) = cfg.project_for(&canon) {
+            opts.project_id = Some(proj.id.clone());
+        }
+    }
+
+    let req_id = opts
+        .request_id
+        .clone()
+        .unwrap_or_else(|| "default".to_string());
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut flags = state.ai_cancel_flags.lock().map_err(|e| e.to_string())?;
+        flags.insert(req_id.clone(), Arc::clone(&cancel_flag));
+    }
+
+    let conv_for_cb = conversation_id.clone();
+    let req_id_for_cb = req_id.clone();
+    let res = grandoj_ai::send_message_stream_with_options(
+        &cfg,
+        &conversation_id,
+        &prompt,
+        &opts,
+        |delta, evt| {
+            let _ = app.emit(
+                "ai://stream",
+                AiStreamChunkPayload {
+                    request_id: req_id_for_cb.clone(),
+                    conversation_id: conv_for_cb.clone(),
+                    delta: delta.to_string(),
+                    model_id: evt.model_id.clone(),
+                    provider_id: evt.provider_id.clone(),
+                },
+            );
+        },
+        Some(cancel_flag),
+    )
+    .await;
+
+    if let Ok(mut flags) = state.ai_cancel_flags.lock() {
+        flags.remove(&req_id);
+    }
+
+    res.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn ai_cancel_stream(
+    request_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let flags = state.ai_cancel_flags.lock().map_err(|e| e.to_string())?;
+    let mut cancelled = false;
+    if let Some(id) = request_id {
+        if let Some(flag) = flags.get(&id) {
+            flag.store(true, Ordering::Relaxed);
+            cancelled = true;
+        }
+    } else {
+        for flag in flags.values() {
+            flag.store(true, Ordering::Relaxed);
+            cancelled = true;
+        }
+    }
+    Ok(cancelled)
+}
+
+#[tauri::command]
+async fn ai_agent_run(
+    project_id: String,
+    request: AgentRunRequest,
+    state: State<'_, AppState>,
+) -> Result<AgentRunResponse, String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::agent::create_agent_run(&cfg, &project_id, &request)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_agent_decide(
+    project_id: String,
+    run_id: String,
+    proposal_id: String,
+    approved: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::agent::decide_agent_proposal(&cfg, &project_id, &run_id, &proposal_id, approved)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_agent_cancel(
+    project_id: String,
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let cfg = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.clone()
+    };
+    grandoj_ai::agent::cancel_agent_run(&cfg, &project_id, &run_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ai_agent_execute_local(
+    proposal: AgentProposal,
+    state: State<'_, AppState>,
+) -> Result<LocalExecutionResult, String> {
+    let (root, trusted) = current_workspace_trust(&state)?;
+    grandoj_ai::agent::execute_proposal_local(&root, trusted, &proposal)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn ai_cli_health() -> Result<CliHealthInfo, String> {
+    Ok(grandoj_ai::agent::check_cli_health())
+}
+
+#[tauri::command]
+fn ai_read_attachment(
+    raw_path: String,
+    confirm_outside: bool,
+    confirm_secret: bool,
+    state: State<'_, AppState>,
+) -> Result<ReadAttachmentOutcome, String> {
+    let (root, trusted) = current_workspace_trust(&state)?;
+    let provider = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.provider.as_str().to_string()
+    };
+    grandoj_ai::attachments::read_attachment_local(
+        &root,
+        trusted,
+        &raw_path,
+        &provider,
+        confirm_outside,
+        confirm_secret,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn ai_read_clipboard_image(state: State<'_, AppState>) -> Result<AiAttachment, String> {
+    let provider = {
+        let guard = state.ai_config.lock().map_err(|e| e.to_string())?;
+        guard.provider.as_str().to_string()
+    };
+    grandoj_ai::attachments::read_clipboard_image(&provider).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -654,8 +987,7 @@ async fn ai_pkce_login(state: State<'_, AppState>) -> Result<CreatingJConfig, St
     guard.access_token = pair.access_token;
     guard.refresh_token = pair.refresh_token;
     guard.user_email = Some(pair.email);
-    save_json_atomic(&state.config_dir.join("creatingj.json"), &*guard)
-        .map_err(|e| e.to_string())?;
+    persist_ai_config(&state, &guard)?;
     Ok(guard.clone())
 }
 
@@ -673,8 +1005,7 @@ async fn ai_refresh_token(state: State<'_, AppState>) -> Result<CreatingJConfig,
     guard.access_token = pair.access_token;
     guard.refresh_token = pair.refresh_token;
     guard.user_email = Some(pair.email);
-    save_json_atomic(&state.config_dir.join("creatingj.json"), &*guard)
-        .map_err(|e| e.to_string())?;
+    persist_ai_config(&state, &guard)?;
     Ok(guard.clone())
 }
 
@@ -816,10 +1147,28 @@ pub fn run() {
             dap_snapshot,
             ai_get_config,
             ai_save_config,
+            ai_login_password,
+            ai_logout,
+            ai_register_consent,
+            ai_set_assistant_mode,
+            ai_set_routing_preference,
+            ai_associate_workspace_project,
             ai_system_status,
+            ai_usage,
             ai_list_conversations,
+            ai_get_conversation_history,
             ai_create_conversation,
+            ai_list_projects,
+            ai_create_project,
             ai_send_message,
+            ai_cancel_stream,
+            ai_agent_run,
+            ai_agent_decide,
+            ai_agent_cancel,
+            ai_agent_execute_local,
+            ai_cli_health,
+            ai_read_attachment,
+            ai_read_clipboard_image,
             ai_pkce_login,
             ai_refresh_token,
         ])
