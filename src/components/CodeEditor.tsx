@@ -423,6 +423,8 @@ interface CodeEditorProps {
   onRequestRenameSymbol?: (symbol: string) => void;
   onRunTestAtLine?: (target: TestGutterTarget) => void;
   onAskAiPrompt?: (prompt: string) => void;
+  onCopyText?: (text: string) => void;
+  insertClipboardRequest?: { text: string; seq: number } | null;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -443,6 +445,7 @@ export function CodeEditor({
   vcsMarkers,
   diagnostics,
   jumpToLine,
+  insertClipboardRequest,
   onChange,
   onSave,
   onCursorChange,
@@ -454,6 +457,7 @@ export function CodeEditor({
   onRequestRenameSymbol,
   onRunTestAtLine,
   onAskAiPrompt,
+  onCopyText,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -480,6 +484,7 @@ export function CodeEditor({
     onRequestRenameSymbol,
     onRunTestAtLine,
     onAskAiPrompt,
+    onCopyText,
   });
   callbacksRef.current = {
     onChange,
@@ -493,6 +498,7 @@ export function CodeEditor({
     onRequestRenameSymbol,
     onRunTestAtLine,
     onAskAiPrompt,
+    onCopyText,
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
@@ -875,10 +881,23 @@ export function CodeEditor({
         prev?.name === next?.name && prev?.line === next?.line ? prev : next,
       );
     };
+    const captureCopy = () => {
+      const sel = view.state.selection.main;
+      const text = sel.empty
+        ? view.state.doc.lineAt(sel.head).text
+        : view.state.sliceDoc(sel.from, sel.to);
+      if (text) {
+        callbacksRef.current.onCopyText?.(text);
+      }
+    };
+    view.contentDOM.addEventListener("copy", captureCopy);
+    view.contentDOM.addEventListener("cut", captureCopy);
     view.scrollDOM.addEventListener("scroll", updateSticky, { passive: true });
     updateSticky();
 
     return () => {
+      view.contentDOM.removeEventListener("copy", captureCopy);
+      view.contentDOM.removeEventListener("cut", captureCopy);
       view.scrollDOM.removeEventListener("scroll", updateSticky);
       view.destroy();
       viewRef.current = null;
@@ -1004,6 +1023,18 @@ export function CodeEditor({
     });
     view.focus();
   }, [jumpToLine]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !insertClipboardRequest) return;
+    const sel = view.state.selection.main;
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: insertClipboardRequest.text },
+      selection: { anchor: sel.from + insertClipboardRequest.text.length },
+      scrollIntoView: true,
+    });
+    view.focus();
+  }, [insertClipboardRequest]);
 
   return (
     <div ref={containerRef} className="editor-host">

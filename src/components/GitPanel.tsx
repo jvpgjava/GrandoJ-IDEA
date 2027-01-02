@@ -3,6 +3,7 @@ import {
   ArchiveRestore,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Columns2,
   GitBranch as GitBranchIcon,
   Minus,
   Plus,
@@ -21,9 +22,15 @@ interface GitPanelProps {
   onOpenFile: (path: string) => void;
   onBranchChange: (branch: string) => void;
   onStatusMessage: (msg: string) => void;
+  onOpenVisualDiff?: (title: string, unifiedDiff: string) => void;
 }
 
-export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPanelProps) {
+export function GitPanel({
+  onOpenFile,
+  onBranchChange,
+  onStatusMessage,
+  onOpenVisualDiff,
+}: GitPanelProps) {
   const [status, setStatus] = useState<GitStatusSummary | null>(null);
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [commits, setCommits] = useState<GitCommitEntry[]>([]);
@@ -286,7 +293,19 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
 
         {diffTitle ? (
           <div className="git-diff-box">
-            <div className="git-section-title">DIFF: {diffTitle}</div>
+            <div className="git-section-title git-diff-header-row">
+              <span>DIFF: {diffTitle}</span>
+              {onOpenVisualDiff ? (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => onOpenVisualDiff(diffTitle, diffText)}
+                  title="Abrir comparador visual lado a lado"
+                >
+                  <Columns2 size={11} /> Visual
+                </button>
+              ) : null}
+            </div>
             <div className="git-diff-pre">
               {diffText.split("\n").map((line, idx) => {
                 const cls = line.startsWith("+") && !line.startsWith("+++")

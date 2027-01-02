@@ -101,7 +101,7 @@ const KNOWN_SERVERS: &[ServerSpec] = &[
         language: "TypeScript / JavaScript",
         command: "typescript-language-server",
         args: &["--stdio"],
-        extensions: &["ts", "tsx", "js", "jsx"],
+        extensions: &["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"],
         language_id: "typescript",
         install_hint: "npm i -g typescript-language-server typescript",
     },
@@ -110,7 +110,7 @@ const KNOWN_SERVERS: &[ServerSpec] = &[
         language: "Python",
         command: "pyright-langserver",
         args: &["--stdio"],
-        extensions: &["py"],
+        extensions: &["py", "pyi"],
         language_id: "python",
         install_hint: "npm i -g pyright",
     },
@@ -133,13 +133,148 @@ const KNOWN_SERVERS: &[ServerSpec] = &[
         install_hint: "Instalar Eclipse JDT Language Server no PATH",
     },
     ServerSpec {
+        id: "kotlin-language-server",
+        language: "Kotlin",
+        command: "kotlin-language-server",
+        args: &[],
+        extensions: &["kt", "kts"],
+        language_id: "kotlin",
+        install_hint: "Instalar kotlin-language-server no PATH",
+    },
+    ServerSpec {
+        id: "csharp-ls",
+        language: "C#",
+        command: "csharp-ls",
+        args: &[],
+        extensions: &["cs", "csx"],
+        language_id: "csharp",
+        install_hint: "dotnet tool install --global csharp-ls",
+    },
+    ServerSpec {
         id: "clangd",
         language: "C / C++",
         command: "clangd",
         args: &[],
-        extensions: &["c", "cpp", "h", "hpp"],
+        extensions: &["c", "cpp", "h", "hpp", "cc", "cxx"],
         language_id: "cpp",
         install_hint: "sudo apt install clangd",
+    },
+    ServerSpec {
+        id: "intelephense",
+        language: "PHP",
+        command: "intelephense",
+        args: &["--stdio"],
+        extensions: &["php"],
+        language_id: "php",
+        install_hint: "npm i -g intelephense",
+    },
+    ServerSpec {
+        id: "ruby-lsp",
+        language: "Ruby",
+        command: "ruby-lsp",
+        args: &[],
+        extensions: &["rb", "erb"],
+        language_id: "ruby",
+        install_hint: "gem install ruby-lsp",
+    },
+    ServerSpec {
+        id: "sourcekit-lsp",
+        language: "Swift",
+        command: "sourcekit-lsp",
+        args: &[],
+        extensions: &["swift"],
+        language_id: "swift",
+        install_hint: "Incluído na toolchain Swift (sourcekit-lsp)",
+    },
+    ServerSpec {
+        id: "dart-language-server",
+        language: "Dart / Flutter",
+        command: "dart",
+        args: &["language-server", "--protocol=lsp"],
+        extensions: &["dart"],
+        language_id: "dart",
+        install_hint: "Incluído no Dart SDK (dart language-server)",
+    },
+    ServerSpec {
+        id: "zls",
+        language: "Zig",
+        command: "zls",
+        args: &[],
+        extensions: &["zig"],
+        language_id: "zig",
+        install_hint: "Instalar Zig Language Server (zls) no PATH",
+    },
+    ServerSpec {
+        id: "lua-language-server",
+        language: "Lua",
+        command: "lua-language-server",
+        args: &[],
+        extensions: &["lua"],
+        language_id: "lua",
+        install_hint: "Instalar lua-language-server no PATH",
+    },
+    ServerSpec {
+        id: "bash-language-server",
+        language: "Shell / Bash",
+        command: "bash-language-server",
+        args: &["start"],
+        extensions: &["sh", "bash", "zsh"],
+        language_id: "shellscript",
+        install_hint: "npm i -g bash-language-server",
+    },
+    ServerSpec {
+        id: "docker-langserver",
+        language: "Dockerfile",
+        command: "docker-langserver",
+        args: &["--stdio"],
+        extensions: &["dockerfile"],
+        language_id: "dockerfile",
+        install_hint: "npm i -g dockerfile-language-server-nodejs",
+    },
+    ServerSpec {
+        id: "yaml-language-server",
+        language: "YAML",
+        command: "yaml-language-server",
+        args: &["--stdio"],
+        extensions: &["yaml", "yml"],
+        language_id: "yaml",
+        install_hint: "npm i -g yaml-language-server",
+    },
+    ServerSpec {
+        id: "taplo",
+        language: "TOML",
+        command: "taplo",
+        args: &["lsp", "stdio"],
+        extensions: &["toml"],
+        language_id: "toml",
+        install_hint: "cargo install taplo-cli --lsp",
+    },
+    ServerSpec {
+        id: "vscode-html-language-server",
+        language: "HTML",
+        command: "vscode-html-language-server",
+        args: &["--stdio"],
+        extensions: &["html", "htm"],
+        language_id: "html",
+        install_hint: "npm i -g vscode-langservers-extracted",
+    },
+    ServerSpec {
+        id: "vscode-css-language-server",
+        language: "CSS / SCSS / Less",
+        command: "vscode-css-language-server",
+        args: &["--stdio"],
+        extensions: &["css", "scss", "less"],
+        language_id: "css",
+        install_hint: "npm i -g vscode-langservers-extracted",
+    },
+    ServerSpec {
+        id: "vscode-json-language-server",
+        language: "JSON / JSONC",
+        command: "vscode-json-language-server",
+        args: &["--stdio"],
+        extensions: &["json", "jsonc"],
+        language_id: "json",
+        install_hint: "npm i -g vscode-langservers-extracted",
     },
 ];
 
@@ -175,6 +310,19 @@ pub fn detect_installed_servers() -> Vec<LspServerStatus> {
 }
 
 pub fn find_server_for_path(path: &str) -> Option<(&'static str, &'static [&'static str], &'static str)> {
+    let file_name = Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+
+    if file_name == "dockerfile" || file_name.starts_with("dockerfile.") {
+        return KNOWN_SERVERS
+            .iter()
+            .find(|s| s.id == "docker-langserver")
+            .map(|s| (s.command, s.args, s.language_id));
+    }
+
     let ext = Path::new(path)
         .extension()
         .and_then(|e| e.to_str())?
