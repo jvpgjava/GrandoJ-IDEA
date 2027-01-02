@@ -68,10 +68,11 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $ver = $tag.TrimStart("v")
-          $relDir = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          $relDir = @("target/x86_64-pc-windows-msvc/release", "target/release", "src-tauri/target/x86_64-pc-windows-msvc/release") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $relDir) { throw "Release target directory not found" }
           $staging = "portable-win"
           New-Item -ItemType Directory -Force -Path $staging | Out-Null
-          $exe = Get-ChildItem -Path $relDir -Filter "*.exe" | Where-Object { $_.Name -match "grandoj" } | Select-Object -First 1
+          $exe = Get-ChildItem -Path $relDir -Filter "*.exe" -File | Where-Object { $_.Name -match "grandoj" -and $_.Name -notmatch "setup|uninstall" } | Select-Object -First 1
           if (-not $exe) { throw "Executable not found in $relDir" }
           Copy-Item $exe.FullName "$staging/GrandoJ-IDEA.exe"
           $wv = Join-Path $relDir "WebView2Loader.dll"
@@ -93,7 +94,11 @@ jobs:
         run: |
           TAG="${{ github.ref_name }}"
           VER="${TAG#v}"
-          REL_DIR="src-tauri/target/x86_64-unknown-linux-gnu/release"
+          REL_DIR=""
+          for d in "target/x86_64-unknown-linux-gnu/release" "target/release" "src-tauri/target/x86_64-unknown-linux-gnu/release"; do
+            if [ -d "$d" ]; then REL_DIR="$d"; break; fi
+          done
+          if [ -z "$REL_DIR" ]; then echo "Release target dir not found"; exit 1; fi
           BIN_PATH=""
           for cand in "$REL_DIR/grandoj-idea-tauri" "$REL_DIR/GrandoJ-IDEA"; do
             if [ -f "$cand" ]; then BIN_PATH="$cand"; break; fi
