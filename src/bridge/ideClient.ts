@@ -2,7 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 export type KeymapProfile = "intellij" | "vim" | "hybrid";
-export type IdeTheme = "grandoj_dark" | "grandoj_light";
+export type IdeTheme =
+  | "grandoj_dark"
+  | "grandoj_light"
+  | "grandoj_hc"
+  | "solarized_dark"
+  | "solarized_light";
 
 export interface IdeSettings {
   keymap: KeymapProfile;

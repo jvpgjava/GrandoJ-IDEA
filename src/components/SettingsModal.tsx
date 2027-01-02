@@ -35,8 +35,11 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
               value={settings.theme}
               onChange={(e) => patch({ theme: e.target.value as IdeTheme })}
             >
-              <option value="grandoj_dark">GrandoJ Dark</option>
-              <option value="grandoj_light">GrandoJ Light</option>
+              <option value="grandoj_dark">GrandoJ Islands Dark</option>
+              <option value="grandoj_light">GrandoJ Islands Light</option>
+              <option value="grandoj_hc">OpenIDEA High Contrast</option>
+              <option value="solarized_dark">Solarized Dark</option>
+              <option value="solarized_light">Solarized Light</option>
             </select>
           </label>
 

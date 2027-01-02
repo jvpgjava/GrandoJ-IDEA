@@ -17,8 +17,8 @@ import { vim } from "@replit/codemirror-vim";
 import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
 import {
   createIslandsEditorTheme,
-  islandsDarkHighlight,
-  islandsLightHighlight,
+  getHighlightStyle,
+  isDarkTheme,
 } from "../utils/islandsHighlight";
 import { getLanguageExtension } from "../utils/languages";
 
@@ -255,10 +255,8 @@ export function CodeEditor({
             lintGutter(),
             lspLinter,
           ]),
-      createIslandsEditorTheme(theme !== "grandoj_light", fontSize),
-      syntaxHighlighting(
-        theme === "grandoj_light" ? islandsLightHighlight : islandsDarkHighlight,
-      ),
+      createIslandsEditorTheme(isDarkTheme(theme), fontSize),
+      syntaxHighlighting(getHighlightStyle(theme)),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           const next = update.state.doc.toString();

@@ -258,14 +258,14 @@ export function TerminalDock({
         <div className="dock-actions">
           <button
             type="button"
-            className={`mini-btn ${sidebarMode === "tasks" ? "is-accent" : ""}`}
+            className={`dock-tab ${sidebarMode === "tasks" ? "is-active" : ""}`}
             onClick={() => setSidebarMode("tasks")}
           >
             Tarefas
           </button>
           <button
             type="button"
-            className={`mini-btn ${sidebarMode === "tests" ? "is-accent" : ""}`}
+            className={`dock-tab ${sidebarMode === "tests" ? "is-active" : ""}`}
             onClick={() => setSidebarMode("tests")}
           >
             <FlaskConical size={11} /> Testes ({tests.length})

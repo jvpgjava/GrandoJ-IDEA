@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { islandsDarkHighlight, islandsLightHighlight } from "./islandsHighlight";
+import { getHighlightStyle, isDarkTheme, THEME_HIGHLIGHTS } from "./islandsHighlight";
 
 describe("OpenIDEA Islands syntax highlights", () => {
-  it("defines Islands Dark and Light palettes matching OpenIDEA tokens", () => {
-    expect(islandsDarkHighlight.specs.length).toBeGreaterThanOrEqual(15);
-    expect(islandsLightHighlight.specs.length).toBeGreaterThanOrEqual(15);
+  it("defines Islands Dark, Light, High Contrast, and Solarized palettes", () => {
+    for (const theme of [
+      "grandoj_dark",
+      "grandoj_light",
+      "grandoj_hc",
+      "solarized_dark",
+      "solarized_light",
+    ] as const) {
+      expect(THEME_HIGHLIGHTS[theme].specs.length).toBeGreaterThanOrEqual(15);
+      expect(getHighlightStyle(theme)).toBe(THEME_HIGHLIGHTS[theme]);
+    }
 
-    const darkColors = new Set(islandsDarkHighlight.specs.map((s) => s.color).filter(Boolean));
-    const lightColors = new Set(islandsLightHighlight.specs.map((s) => s.color).filter(Boolean));
+    const darkColors = new Set(THEME_HIGHLIGHTS.grandoj_dark.specs.map((s) => s.color).filter(Boolean));
+    const hcColors = new Set(THEME_HIGHLIGHTS.grandoj_hc.specs.map((s) => s.color).filter(Boolean));
+    const solDarkColors = new Set(THEME_HIGHLIGHTS.solarized_dark.specs.map((s) => s.color).filter(Boolean));
 
-    expect(darkColors.has("#cf8e6d")).toBe(true); // Islands Dark keyword
-    expect(darkColors.has("#6aab73")).toBe(true); // Islands Dark string
-    expect(darkColors.has("#56a8f5")).toBe(true); // Islands Dark function
-    expect(lightColors.has("#0033b3")).toBe(true); // Islands Light keyword
-    expect(lightColors.has("#067d17")).toBe(true); // Islands Light string
+    expect(darkColors.has("#cf8e6d")).toBe(true);
+    expect(hcColors.has("#e8a885")).toBe(true);
+    expect(solDarkColors.has("#859900")).toBe(true);
+    expect(isDarkTheme("grandoj_dark")).toBe(true);
+    expect(isDarkTheme("grandoj_hc")).toBe(true);
+    expect(isDarkTheme("solarized_light")).toBe(false);
   });
 });
