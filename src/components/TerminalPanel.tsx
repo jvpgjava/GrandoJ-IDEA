@@ -24,11 +24,16 @@ interface TerminalSession {
 }
 
 interface TerminalDockProps {
+  externalRunTrigger?: { task: DiscoveredTask; seq: number } | null;
   onClose: () => void;
   onStatusMessage: (msg: string) => void;
 }
 
-export function TerminalDock({ onClose, onStatusMessage }: TerminalDockProps) {
+export function TerminalDock({
+  externalRunTrigger,
+  onClose,
+  onStatusMessage,
+}: TerminalDockProps) {
   const [sessions, setSessions] = useState<TerminalSession[]>([
     { id: "term-1", name: "Terminal 1", history: [], entries: [] },
   ]);
@@ -42,6 +47,7 @@ export function TerminalDock({ onClose, onStatusMessage }: TerminalDockProps) {
   const [running, setRunning] = useState(false);
 
   const xtermHostRef = useRef<HTMLDivElement | null>(null);
+  const lastRunSeqRef = useRef<number>(0);
   const isDesktop = ideClient.isDesktopRuntime();
   const activeSession = sessions.find((s) => s.id === activeId) ?? sessions[0];
 
@@ -161,6 +167,12 @@ export function TerminalDock({ onClose, onStatusMessage }: TerminalDockProps) {
       setRunning(false);
     }
   };
+
+  useEffect(() => {
+    if (!externalRunTrigger || externalRunTrigger.seq <= lastRunSeqRef.current) return;
+    lastRunSeqRef.current = externalRunTrigger.seq;
+    void executeTask(externalRunTrigger.task);
+  }, [externalRunTrigger]);
 
   const runTestCase = async (tc: TestCaseSpec) => {
     if (running) return;

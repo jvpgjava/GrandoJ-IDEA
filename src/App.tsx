@@ -9,6 +9,7 @@ import {
   GitBranch,
   Globe,
   Moon,
+  Play,
   Save,
   Search,
   Settings,
@@ -20,9 +21,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ideClient,
+  type DiscoveredTask,
   type FileEntry,
   type IdeSettings,
   type SearchMatch,
@@ -79,7 +81,10 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
+  const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
+  const [runTrigger, setRunTrigger] = useState<{ task: DiscoveredTask; seq: number } | null>(null);
   const [statusMessage, setStatusMessage] = useState("Pronto");
+  const lastShiftTapRef = useRef<number>(0);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
@@ -278,16 +283,18 @@ export function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [ws, cfg, tree, git] = await Promise.all([
+      const [ws, cfg, tree, git, tasks] = await Promise.all([
         ideClient.getWorkspaceInfo(),
         ideClient.getSettings(),
         ideClient.listTree(),
         ideClient.gitStatus().catch(() => null),
+        ideClient.discoverTasks().catch(() => []),
       ]);
       if (!active) return;
       setWorkspace(ws);
       setSettings(cfg);
       setEntries(tree);
+      setDiscoveredTasks(tasks);
       if (git?.is_repo && git.branch) {
         setBranch(git.branch);
       }
@@ -310,6 +317,10 @@ export function App() {
 
   useEffect(() => {
     if (!paletteOpen) return;
+    if (paletteQuery.trim().startsWith(":")) {
+      setQuickFiles([]);
+      return;
+    }
     ideClient
       .findFiles(paletteQuery, 12)
       .then(setQuickFiles)
@@ -328,6 +339,11 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Shift" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        return;
+      }
+      lastShiftTapRef.current = 0;
+
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setLeftPanel("search");
@@ -338,6 +354,10 @@ export function App() {
       } else if (event.altKey && event.key === "1") {
         event.preventDefault();
         toggleSidePanel("project");
+      } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        setPaletteQuery(":");
+        setPaletteOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "t") {
         const lastClosed = closedTabPaths[0];
         if (lastClosed) {
@@ -363,8 +383,26 @@ export function App() {
         setSettingsOpen(false);
       }
     };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Shift" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const now = Date.now();
+        if (now - lastShiftTapRef.current <= 360) {
+          lastShiftTapRef.current = 0;
+          setPaletteQuery("");
+          setPaletteOpen((prev) => !prev);
+        } else {
+          lastShiftTapRef.current = now;
+        }
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [closedTabPaths, openFile, toggleSidePanel]);
 
   const handleSearch = async (query: string) => {
@@ -380,12 +418,14 @@ export function App() {
   const switchWorkspace = useCallback(async (targetPath: string) => {
     try {
       const ws = await ideClient.openWorkspaceDir(targetPath);
-      const [tree, git] = await Promise.all([
+      const [tree, git, tasks] = await Promise.all([
         ideClient.listTree(),
         ideClient.gitStatus().catch(() => null),
+        ideClient.discoverTasks().catch(() => []),
       ]);
       setWorkspace(ws);
       setEntries(tree);
+      setDiscoveredTasks(tasks);
       setTabs([]);
       setActivePath(null);
       setBranch(git?.is_repo && git.branch ? git.branch : "sem git");
@@ -395,6 +435,16 @@ export function App() {
       setStatusMessage(err instanceof Error ? err.message : String(err));
     }
   }, []);
+
+  const runPrimaryTask = useCallback(() => {
+    const primary = discoveredTasks[0];
+    setTerminalOpen(true);
+    if (primary) {
+      setRunTrigger((prev) => ({ task: primary, seq: (prev?.seq ?? 0) + 1 }));
+    } else {
+      setStatusMessage("Terminal aberto — nenhuma tarefa automática detectada neste workspace");
+    }
+  }, [discoveredTasks]);
 
   const themeClass = settings?.theme === "grandoj_light" ? "theme-light" : "theme-dark";
 
@@ -434,6 +484,19 @@ export function App() {
         <div className="toolbar-actions">
           <button
             type="button"
+            className="toolbar-btn is-run"
+            onClick={runPrimaryTask}
+            title={
+              discoveredTasks[0]
+                ? `Executar tarefa principal (${discoveredTasks[0].label})`
+                : "Abrir Terminal para executar comandos"
+            }
+          >
+            <Play size={13} />
+            {discoveredTasks[0] ? discoveredTasks[0].label : "Executar"}
+          </button>
+          <button
+            type="button"
             className="toolbar-btn"
             onClick={() => {
               setLeftPanel("search");
@@ -451,7 +514,7 @@ export function App() {
               setPaletteQuery("");
               setPaletteOpen(true);
             }}
-            title="Busca Universal e Ações (Ctrl+K)"
+            title="Search Everywhere e Ações (Shift+Shift ou Ctrl+K)"
           >
             <Command size={14} />
             Ir / Ações
@@ -846,6 +909,7 @@ export function App() {
 
           {terminalOpen ? (
             <TerminalDock
+              externalRunTrigger={runTrigger}
               onClose={() => setTerminalOpen(false)}
               onStatusMessage={setStatusMessage}
             />
@@ -882,33 +946,74 @@ export function App() {
             aria-label="Busca Universal e Ações"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="panel-header">BUSCA UNIVERSAL &amp; AÇÕES (Ctrl+K)</div>
+            <div className="panel-header">SEARCH EVERYWHERE &amp; AÇÕES (Shift+Shift / Ctrl+K)</div>
             <div className="search-box">
               <input
                 type="text"
                 autoFocus
                 value={paletteQuery}
                 onChange={(e) => setPaletteQuery(e.target.value)}
-                placeholder="Digite o nome de um arquivo ou escolha uma ação..."
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && paletteQuery.trim().startsWith(":") && activeTab) {
+                    const lineNum = Number(paletteQuery.trim().slice(1));
+                    if (Number.isFinite(lineNum) && lineNum >= 1) {
+                      e.preventDefault();
+                      setJumpToLine((prev) => ({ line: Math.floor(lineNum), seq: (prev?.seq ?? 0) + 1 }));
+                      setPaletteOpen(false);
+                    }
+                  }
+                }}
+                placeholder="Arquivo, :linha (Ctrl+G) ou ação..."
               />
             </div>
             <div className="palette-scroll">
-              <div className="git-section-title">ARQUIVOS ({quickFiles.length})</div>
-              {quickFiles.map((file) => (
+              {paletteQuery.trim().startsWith(":") && activeTab ? (
                 <button
-                  key={file.path}
                   type="button"
                   className="palette-item"
                   onClick={() => {
-                    void openFile(file.path);
-                    setPaletteOpen(false);
+                    const lineNum = Number(paletteQuery.trim().slice(1));
+                    if (Number.isFinite(lineNum) && lineNum >= 1) {
+                      setJumpToLine((prev) => ({ line: Math.floor(lineNum), seq: (prev?.seq ?? 0) + 1 }));
+                      setPaletteOpen(false);
+                    }
                   }}
                 >
-                  <span>{file.name}</span>
-                  <span className="palette-sub">{file.path}</span>
+                  <span>
+                    Ir para linha {Math.max(1, Math.floor(Number(paletteQuery.trim().slice(1)) || 1))}
+                  </span>
+                  <span className="palette-sub">{activeTab.path}</span>
                 </button>
-              ))}
+              ) : (
+                <>
+                  <div className="git-section-title">ARQUIVOS ({quickFiles.length})</div>
+                  {quickFiles.map((file) => (
+                    <button
+                      key={file.path}
+                      type="button"
+                      className="palette-item"
+                      onClick={() => {
+                        void openFile(file.path);
+                        setPaletteOpen(false);
+                      }}
+                    >
+                      <span>{file.name}</span>
+                      <span className="palette-sub">{file.path}</span>
+                    </button>
+                  ))}
+                </>
+              )}
               <div className="git-section-title">AÇÕES RÁPIDAS</div>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  runPrimaryTask();
+                  setPaletteOpen(false);
+                }}
+              >
+                Executar Tarefa Principal ({discoveredTasks[0]?.label ?? "Terminal"})
+              </button>
               <button
                 type="button"
                 className="palette-item"
@@ -918,6 +1023,38 @@ export function App() {
                 }}
               >
                 Alternar Terminal &amp; Tarefas (Alt+F12)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  setSidebarOpen((p) => !p);
+                  setPaletteOpen(false);
+                }}
+              >
+                Ocultar / Mostrar Barra Lateral (Ctrl+B)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  setLeftPanel("debug");
+                  setSidebarOpen(true);
+                  setPaletteOpen(false);
+                }}
+              >
+                Abrir Depurador (DAP)
+              </button>
+              <button
+                type="button"
+                className="palette-item"
+                onClick={() => {
+                  setLeftPanel("ai");
+                  setSidebarOpen(true);
+                  setPaletteOpen(false);
+                }}
+              >
+                Abrir CreatingJ AI
               </button>
               <button
                 type="button"

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { indentUnit } from "@codemirror/language";
+import { foldGutter, foldKeymap, indentUnit } from "@codemirror/language";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
+import { search, searchKeymap } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -118,6 +119,8 @@ export function CodeEditor({
       keymap.of([
         ...defaultKeymap,
         ...historyKeymap,
+        ...searchKeymap,
+        ...foldKeymap,
         indentWithTab,
         {
           key: "Mod-s",
@@ -148,8 +151,17 @@ export function CodeEditor({
           },
         },
       ]),
+      search({ top: true }),
       indentUnit.of(" ".repeat(tabSize)),
-      ...(skipHeavyHighlight ? [] : [...getLanguageExtension(path), autocompletion({ override: [lspCompletionSource] }), lintGutter(), lspLinter]),
+      ...(skipHeavyHighlight
+        ? []
+        : [
+            ...getLanguageExtension(path),
+            foldGutter(),
+            autocompletion({ override: [lspCompletionSource] }),
+            lintGutter(),
+            lspLinter,
+          ]),
       EditorView.theme({
         "&": {
           height: "100%",

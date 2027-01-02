@@ -182,6 +182,15 @@ body,
   color: var(--text);
 }
 
+.toolbar-btn.is-run {
+  color: var(--status-ok);
+  border-color: color-mix(in srgb, var(--status-ok) 35%, transparent);
+}
+
+.toolbar-btn.is-run:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-ok) 15%, transparent);
+}
+
 .trust-banner {
   margin: 0 6px 6px 6px;
   border-radius: var(--radius-island);
@@ -1496,4 +1505,33 @@ body,
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.cm-panels {
+  background: var(--bg-elevated) !important;
+  color: var(--text) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+}
+
+.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+}
+
+.cm-search input,
+.cm-search button {
+  background: var(--bg-input) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: var(--radius-control) !important;
+  padding: 3px 7px !important;
+  font-size: 12px !important;
+}
+
+.cm-search button:hover {
+  border-color: var(--accent) !important;
 }
