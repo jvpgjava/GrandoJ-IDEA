@@ -790,10 +790,26 @@ export const ideClient = {
     const items: DocumentSymbolItem[] = [];
     content.split("\n").forEach((line, idx) => {
       const t = line.trim();
+      const lineNum = idx + 1;
+      let match: RegExpMatchArray | null;
       if (t.startsWith("# ") || t.startsWith("## ")) {
-        items.push({ name: t.replace(/^#+\s*/, ""), kind: "heading", line: idx + 1 });
-      } else if (t.startsWith("pub fn ") || t.startsWith("export function ")) {
-        items.push({ name: t.split("(")[0], kind: "fn", line: idx + 1 });
+        items.push({ name: t.replace(/^#+\s*/, ""), kind: "heading", line: lineNum });
+      } else if ((match = t.match(/^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/))) {
+        items.push({ name: match[1], kind: "fn", line: lineNum });
+      } else if ((match = t.match(/^(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_]\w*)/))) {
+        items.push({ name: match[1], kind: "struct", line: lineNum });
+      } else if ((match = t.match(/^(?:pub(?:\([^)]*\))?\s+)?enum\s+([A-Za-z_]\w*)/))) {
+        items.push({ name: match[1], kind: "enum", line: lineNum });
+      } else if ((match = t.match(/^(?:pub(?:\([^)]*\))?\s+)?trait\s+([A-Za-z_]\w*)/))) {
+        items.push({ name: match[1], kind: "trait", line: lineNum });
+      } else if ((match = t.match(/^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/))) {
+        items.push({ name: match[1], kind: "fn", line: lineNum });
+      } else if ((match = t.match(/^(?:export\s+)?interface\s+([A-Za-z_$][\w$]*)/))) {
+        items.push({ name: match[1], kind: "interface", line: lineNum });
+      } else if ((match = t.match(/^(?:export\s+)?class\s+([A-Za-z_$][\w$]*)/))) {
+        items.push({ name: match[1], kind: "class", line: lineNum });
+      } else if ((match = t.match(/^def\s+([A-Za-z_]\w*)/))) {
+        items.push({ name: match[1], kind: "fn", line: lineNum });
       }
     });
     return items;

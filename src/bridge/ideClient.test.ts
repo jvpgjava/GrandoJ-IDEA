@@ -31,5 +31,12 @@ describe("ideClient preview mode", () => {
     expect(pkceCfg.user_email).toBe("jvpgjava@creatingj.dev");
     const refreshedCfg = await ideClient.aiRefreshToken();
     expect(refreshedCfg.access_token).toContain("refreshed");
+
+    const symbols = await ideClient.getDocumentOutline(
+      "crates/grandoj-core/src/lib.rs",
+      "pub struct IdeSettings {\n  pub font_size: u16,\n}\npub fn save_json() {}",
+    );
+    expect(symbols.some((s) => s.name === "IdeSettings" && s.kind === "struct")).toBe(true);
+    expect(symbols.some((s) => s.name === "save_json" && s.kind === "fn")).toBe(true);
   });
 });
