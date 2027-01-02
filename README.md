@@ -73,7 +73,8 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | `Ctrl+Shift+Z` | Alternar Modo Foco / Zen (oculta rail, painéis e dock e restaura ao sair) |
 | `Alt+←` / `Alt+→` | Alternar entre abas abertas |
 | `Alt+W` / `Ctrl+Shift+T` | Fechar aba ativa ou reabrir última aba fechada (clique do meio fecha) |
-| `F9` | Alternar breakpoint na linha atual (ou clique no gutter) |
+| `F9` | Alternar breakpoint na linha atual (ou clique no número da linha) |
+| `F11` / `Shift+F11` | Alternar bookmark na linha atual ou abrir painel Bookmarks |
 | `F12` | Go-to-Definition via servidor LSP conectado |
 | `Alt+F7` | Find Usages (encontrar usos do símbolo sob o cursor no workspace) |
 | `Shift+F6` | Rename Symbol (renomear símbolo por palavra inteira no workspace) |

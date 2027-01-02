@@ -17,6 +17,8 @@ import {
   type DecorationSet,
   EditorView,
   GutterMarker,
+  ViewPlugin,
+  type ViewUpdate,
   WidgetType,
   gutter,
   hoverTooltip,
@@ -36,6 +38,7 @@ import {
   formatUsageCountLabel,
   type CodeVisionItem,
 } from "../utils/codeVision";
+import { buildIndentGuideBackground, countIndentLevels } from "../utils/indentGuides";
 import {
   createIslandsEditorTheme,
   getHighlightStyle,
@@ -44,8 +47,73 @@ import {
 import { getLanguageExtension } from "../utils/languages";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
+const setBookmarksEffect = StateEffect.define<number[]>();
 const setCodeVisionEffect = StateEffect.define<CodeVisionItem[]>();
 const setVcsMarkersEffect = StateEffect.define<GitLineMarker[]>();
+
+class BookmarkLineMarker extends GutterMarker {
+  elementClass = "cm-bm-active";
+}
+
+const bmMarker = new BookmarkLineMarker();
+
+function buildBookmarkField(initialLines: number[]) {
+  const buildSet = (doc: EditorState["doc"], lines: number[]) => {
+    const sorted = [...new Set(lines)]
+      .filter((ln) => ln >= 1 && ln <= doc.lines)
+      .sort((a, b) => a - b);
+    return RangeSet.of(sorted.map((ln) => bmMarker.range(doc.line(ln).from)));
+  };
+
+  return StateField.define<RangeSet<GutterMarker>>({
+    create(state) {
+      return buildSet(state.doc, initialLines);
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setBookmarksEffect)) {
+          return buildSet(tr.state.doc, effect.value);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+    provide: (f) => lineNumberMarkers.from(f),
+  });
+}
+
+function buildIndentGuidesPlugin(tabSize: number) {
+  const compute = (view: EditorView): DecorationSet => {
+    const widgets: ReturnType<Decoration["range"]>[] = [];
+    for (const { from, to } of view.visibleRanges) {
+      let pos = from;
+      while (pos <= to) {
+        const line = view.state.doc.lineAt(pos);
+        const levels = countIndentLevels(line.text, tabSize);
+        const style = buildIndentGuideBackground(levels, tabSize);
+        if (style) {
+          widgets.push(Decoration.line({ attributes: { style } }).range(line.from));
+        }
+        pos = line.to + 1;
+      }
+    }
+    return Decoration.set(widgets, true);
+  };
+
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = compute(view);
+      }
+      update(update: ViewUpdate) {
+        if (update.docChanged || update.viewportChanged) {
+          this.decorations = compute(update.view);
+        }
+      }
+    },
+    { decorations: (v) => v.decorations },
+  );
+}
 
 class VcsLineGutterMarker extends GutterMarker {
   constructor(readonly kind: GitLineMarker["kind"]) {
@@ -216,6 +284,7 @@ interface CodeEditorProps {
   wordWrap: boolean;
   liteMode: boolean;
   breakpoints?: number[];
+  bookmarkLines?: number[];
   vcsMarkers?: GitLineMarker[];
   jumpToLine?: { line: number; seq: number } | null;
   onChange: (nextValue: string) => void;
@@ -223,6 +292,7 @@ interface CodeEditorProps {
   onCursorChange: (line: number, col: number) => void;
   onGotoDefinition?: (path: string, line: number) => void;
   onToggleBreakpoint?: (line: number) => void;
+  onToggleBookmark?: (line: number, lineText: string) => void;
   onFindUsages?: (symbol: string) => void;
   onRequestRenameSymbol?: (symbol: string) => void;
 }
@@ -240,6 +310,7 @@ export function CodeEditor({
   wordWrap,
   liteMode,
   breakpoints,
+  bookmarkLines,
   vcsMarkers,
   jumpToLine,
   onChange,
@@ -247,6 +318,7 @@ export function CodeEditor({
   onCursorChange,
   onGotoDefinition,
   onToggleBreakpoint,
+  onToggleBookmark,
   onFindUsages,
   onRequestRenameSymbol,
 }: CodeEditorProps) {
@@ -258,6 +330,7 @@ export function CodeEditor({
     onCursorChange,
     onGotoDefinition,
     onToggleBreakpoint,
+    onToggleBookmark,
     onFindUsages,
     onRequestRenameSymbol,
   });
@@ -267,11 +340,14 @@ export function CodeEditor({
     onCursorChange,
     onGotoDefinition,
     onToggleBreakpoint,
+    onToggleBookmark,
     onFindUsages,
     onRequestRenameSymbol,
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
+  const initialBookmarksRef = useRef<number[]>(bookmarkLines ?? []);
+  initialBookmarksRef.current = bookmarkLines ?? [];
   const initialVcsRef = useRef<GitLineMarker[]>(vcsMarkers ?? []);
   initialVcsRef.current = vcsMarkers ?? [];
 
@@ -392,10 +468,12 @@ export function CodeEditor({
         ]
       : [];
 
+    const bmField = buildBookmarkField(initialBookmarksRef.current);
     const vcsField = buildVcsField(initialVcsRef.current);
 
     const extensions = [
       bpField,
+      bmField,
       vcsField,
       codeVisionField,
       ...lineNumberExt,
@@ -423,6 +501,15 @@ export function CodeEditor({
           run: (view) => {
             const ln = view.state.doc.lineAt(view.state.selection.main.head).number;
             callbacksRef.current.onToggleBreakpoint?.(ln);
+            return true;
+          },
+        },
+        {
+          key: "F11",
+          run: (view) => {
+            if (!callbacksRef.current.onToggleBookmark) return false;
+            const lineInfo = view.state.doc.lineAt(view.state.selection.main.head);
+            callbacksRef.current.onToggleBookmark(lineInfo.number, lineInfo.text);
             return true;
           },
         },
@@ -498,6 +585,7 @@ export function CodeEditor({
             indentOnInput(),
             closeBrackets(),
             highlightSelectionMatches(),
+            buildIndentGuidesPlugin(tabSize),
             foldGutter(),
             autocompletion({ override: [lspCompletionSource] }),
             lspLinter,
@@ -546,6 +634,14 @@ export function CodeEditor({
       effects: setBreakpointsEffect.of(breakpoints ?? []),
     });
   }, [breakpoints]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: setBookmarksEffect.of(bookmarkLines ?? []),
+    });
+  }, [bookmarkLines]);
 
   useEffect(() => {
     const view = viewRef.current;

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Bookmark,
   Braces,
   Bug,
   ChevronDown,
@@ -31,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ideClient,
   type DapBreakpoint,
+  type DapLaunchConfig,
   type DiscoveredTask,
   type DocumentSymbolItem,
   type FileEntry,
@@ -43,6 +45,7 @@ import {
   type WorkspaceInfo,
 } from "./bridge/ideClient";
 import { AiPanel } from "./components/AiPanel";
+import { BookmarksPanel } from "./components/BookmarksPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { DbPanel } from "./components/DbPanel";
 import { DebugPanel } from "./components/DebugPanel";
@@ -56,6 +59,12 @@ import { SettingsModal } from "./components/SettingsModal";
 import { StructurePanel } from "./components/StructurePanel";
 import { TerminalDock } from "./components/TerminalPanel";
 import { TodoPanel } from "./components/TodoPanel";
+import {
+  loadStoredBookmarks,
+  saveStoredBookmarks,
+  toggleBookmarkEntry,
+  type EditorBookmark,
+} from "./utils/bookmarks";
 import {
   filterQuickActions,
   isLineJumpQuery,
@@ -73,7 +82,15 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "usages" | "todo" | "structure" | "debug";
+type LeftPanel =
+  | "project"
+  | "search"
+  | "git"
+  | "usages"
+  | "todo"
+  | "structure"
+  | "bookmarks"
+  | "debug";
 type RightPanel = "ai" | "lsp" | "http" | "db";
 
 export function App() {
@@ -122,6 +139,7 @@ export function App() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
   const [todoLoading, setTodoLoading] = useState(false);
+  const [bookmarks, setBookmarks] = useState<EditorBookmark[]>([]);
   const [renameDialog, setRenameDialog] = useState<{ oldName: string; usagesCount: number | null } | null>(null);
   const [renameInput, setRenameInput] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -132,6 +150,8 @@ export function App() {
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
   const [quickSymbols, setQuickSymbols] = useState<DocumentSymbolItem[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
+  const [launchConfigs, setLaunchConfigs] = useState<DapLaunchConfig[]>([]);
+  const [selectedRunConfigId, setSelectedRunConfigId] = useState<string>("");
   const [runTrigger, setRunTrigger] = useState<{ task: DiscoveredTask; seq: number } | null>(null);
   const [problemsGroups, setProblemsGroups] = useState<FileDiagnosticsGroup[]>([]);
   const [vcsMarkersByPath, setVcsMarkersByPath] = useState<Record<string, GitLineMarker[]>>({});
@@ -468,18 +488,26 @@ export function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [ws, cfg, tree, git, tasks] = await Promise.all([
+      const [ws, cfg, tree, git, tasks, launches] = await Promise.all([
         ideClient.getWorkspaceInfo(),
         ideClient.getSettings(),
         ideClient.listTree(),
         ideClient.gitStatus().catch(() => null),
         ideClient.discoverTasks().catch(() => []),
+        ideClient.dapLoadLaunchConfigs().catch(() => []),
       ]);
       if (!active) return;
       setWorkspace(ws);
       setSettings(cfg);
       setEntries(tree);
       setDiscoveredTasks(tasks);
+      setLaunchConfigs(launches);
+      if (tasks[0]) {
+        setSelectedRunConfigId(`task:${tasks[0].id}`);
+      } else if (launches[0]) {
+        setSelectedRunConfigId(`dap:0`);
+      }
+      setBookmarks(loadStoredBookmarks(`grandoj:bookmarks:${ws.root_path}`));
       if (git?.is_repo && git.branch) {
         setBranch(git.branch);
       }
@@ -725,6 +753,10 @@ export function App() {
           setBottomDockView("terminal");
           setTerminalOpen(true);
         }
+      } else if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === "F11") {
+        event.preventDefault();
+        setZenMode(false);
+        toggleSidePanel("bookmarks");
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
         setSettingsOpen(false);
@@ -873,18 +905,83 @@ export function App() {
     }
   }, [renameBusy, renameDialog, renameInput]);
 
+  const toggleBookmarkAtLine = useCallback(
+    (targetPath: string, line: number, preview: string) => {
+      const storageKey = `grandoj:bookmarks:${workspace?.root_path ?? "default"}`;
+      setBookmarks((prev) => {
+        const { next, added } = toggleBookmarkEntry(prev, targetPath, line, preview);
+        saveStoredBookmarks(storageKey, next);
+        setStatusMessage(
+          added
+            ? `Bookmark adicionado em ${targetPath}:${line}`
+            : `Bookmark removido de ${targetPath}:${line}`,
+        );
+        return next;
+      });
+    },
+    [workspace?.root_path],
+  );
+
+  const clearAllBookmarks = useCallback(() => {
+    const storageKey = `grandoj:bookmarks:${workspace?.root_path ?? "default"}`;
+    setBookmarks([]);
+    saveStoredBookmarks(storageKey, []);
+    setStatusMessage("Todos os bookmarks removidos");
+  }, [workspace?.root_path]);
+
+  const openOrCreateLaunchJson = useCallback(async () => {
+    const launchPath = ".grandoj/launch.json";
+    try {
+      const exists = entries.some((e) => !e.is_dir && e.path === launchPath);
+      if (!exists) {
+        const hasDir = entries.some((e) => e.is_dir && e.path === ".grandoj");
+        if (!hasDir) {
+          await ideClient.createDir(".grandoj").catch(() => {});
+        }
+        const template = JSON.stringify(
+          {
+            configurations: [
+              {
+                name: "Debug Projeto (codelldb)",
+                adapter: "codelldb",
+                program: "target/debug/app",
+                args: [],
+              },
+            ],
+          },
+          null,
+          2,
+        );
+        await ideClient.createFile(launchPath, `${template}\n`).catch(() => {});
+        await refreshTree();
+      }
+      await openFile(launchPath);
+      const updated = await ideClient.dapLoadLaunchConfigs().catch(() => []);
+      setLaunchConfigs(updated);
+      setStatusMessage("Configurações em .grandoj/launch.json");
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, [entries, openFile, refreshTree]);
+
   const switchWorkspace = useCallback(async (targetPath: string) => {
     try {
       const ws = await ideClient.openWorkspaceDir(targetPath);
-      const [tree, git, tasks, recent] = await Promise.all([
+      const [tree, git, tasks, launches, recent] = await Promise.all([
         ideClient.listTree(),
         ideClient.gitStatus().catch(() => null),
         ideClient.discoverTasks().catch(() => []),
+        ideClient.dapLoadLaunchConfigs().catch(() => []),
         ideClient.listRecentWorkspaces().catch(() => []),
       ]);
       setWorkspace(ws);
       setEntries(tree);
       setDiscoveredTasks(tasks);
+      setLaunchConfigs(launches);
+      setSelectedRunConfigId(
+        tasks[0] ? `task:${tasks[0].id}` : launches[0] ? "dap:0" : "",
+      );
+      setBookmarks(loadStoredBookmarks(`grandoj:bookmarks:${ws.root_path}`));
       setRecentWorkspaces(recent);
       setTabs([]);
       setActivePath(null);
@@ -897,23 +994,43 @@ export function App() {
   }, []);
 
   const runPrimaryTask = useCallback(() => {
-    const primary = discoveredTasks[0];
+    if (selectedRunConfigId.startsWith("dap:")) {
+      const idx = Number(selectedRunConfigId.slice(4));
+      const cfg = launchConfigs[idx];
+      if (cfg) {
+        setZenMode(false);
+        setLeftPanel("debug");
+        setSidebarOpen(true);
+        void ideClient
+          .dapStart(cfg.adapter, cfg.program, cfg.args)
+          .then(() => {
+            setStatusMessage(`Debug iniciado: ${cfg.name}`);
+          })
+          .catch((err) => {
+            setStatusMessage(err instanceof Error ? err.message : String(err));
+          });
+        return;
+      }
+    }
+
+    const chosenTask =
+      discoveredTasks.find((t) => `task:${t.id}` === selectedRunConfigId) ?? discoveredTasks[0];
     setZenMode(false);
     setBottomDockView("terminal");
     setTerminalOpen(true);
-    if (primary) {
-      setRunTrigger((prev) => ({ task: primary, seq: (prev?.seq ?? 0) + 1 }));
+    if (chosenTask) {
+      setRunTrigger((prev) => ({ task: chosenTask, seq: (prev?.seq ?? 0) + 1 }));
     } else {
       setStatusMessage("Terminal aberto — nenhuma tarefa automática detectada neste workspace");
     }
-  }, [discoveredTasks]);
+  }, [discoveredTasks, launchConfigs, selectedRunConfigId]);
 
   const paletteQuickActions = useMemo<PaletteQuickAction[]>(() => {
     const actions: PaletteQuickAction[] = [
       {
         id: "run-primary",
-        label: `Executar Tarefa Principal (${discoveredTasks[0]?.label ?? "Terminal"})`,
-        keywords: "run play terminal cargo test",
+        label: `Executar Configuração (${discoveredTasks[0]?.label ?? "Terminal"})`,
+        keywords: "run play terminal cargo test launch",
         run: () => runPrimaryTask(),
       },
       {
@@ -946,6 +1063,17 @@ export function App() {
         run: () => {
           setZenMode(false);
           setLeftPanel("structure");
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: "open-bookmarks",
+        label: "Abrir Bookmarks",
+        shortcut: "Shift+F11",
+        keywords: "bookmarks marcadores linhas f11",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("bookmarks");
           setSidebarOpen(true);
         },
       },
@@ -1241,19 +1369,43 @@ export function App() {
         </div>
 
         <div className="toolbar-actions">
-          <button
-            type="button"
-            className="toolbar-btn is-run"
-            onClick={runPrimaryTask}
-            title={
-              discoveredTasks[0]
-                ? `Executar tarefa principal (${discoveredTasks[0].label})`
-                : "Abrir Terminal para executar comandos"
-            }
-          >
-            <Play size={13} />
-            {discoveredTasks[0] ? discoveredTasks[0].label : "Executar"}
-          </button>
+          <div className="run-config-group">
+            <select
+              className="run-config-select"
+              aria-label="Configuração de Execução"
+              value={selectedRunConfigId}
+              onChange={(e) => {
+                if (e.target.value === "__edit_launch__") {
+                  void openOrCreateLaunchJson();
+                  return;
+                }
+                setSelectedRunConfigId(e.target.value);
+              }}
+            >
+              {discoveredTasks.length === 0 && launchConfigs.length === 0 ? (
+                <option value="">Terminal</option>
+              ) : null}
+              {discoveredTasks.map((t) => (
+                <option key={t.id} value={`task:${t.id}`}>
+                  {t.label}
+                </option>
+              ))}
+              {launchConfigs.map((cfg, idx) => (
+                <option key={`${cfg.name}:${idx}`} value={`dap:${idx}`}>
+                  Debug: {cfg.name}
+                </option>
+              ))}
+              <option value="__edit_launch__">Configurar (.grandoj/launch.json)...</option>
+            </select>
+            <button
+              type="button"
+              className="run-config-play"
+              onClick={runPrimaryTask}
+              title="Executar configuração selecionada"
+            >
+              <Play size={13} />
+            </button>
+          </div>
           <button
             type="button"
             className="toolbar-btn"
@@ -1402,6 +1554,15 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "bookmarks" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("bookmarks")}
+              title="Bookmarks (Shift+F11)"
+            >
+              <Bookmark size={16} />
+              <span className="rail-label">Marcad.</span>
+            </button>
+            <button
+              type="button"
               className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
               onClick={() => toggleSidePanel("debug")}
               title="Depurador (DAP)"
@@ -1529,6 +1690,15 @@ export function App() {
                     setJumpToLine((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))
                   }
                   onRenameSymbol={(sym) => openRenameDialog(sym)}
+                />
+              )}
+
+              {leftPanel === "bookmarks" && (
+                <BookmarksPanel
+                  bookmarks={bookmarks}
+                  onOpenLocation={(p, l) => void openFile(p, l)}
+                  onRemoveBookmark={(p, l) => toggleBookmarkAtLine(p, l, "")}
+                  onClearAll={clearAllBookmarks}
                 />
               )}
 
@@ -1675,6 +1845,9 @@ export function App() {
                     breakpoints={breakpoints
                       .filter((bp) => bp.path === activeTab.path)
                       .map((bp) => bp.line)}
+                    bookmarkLines={bookmarks
+                      .filter((bm) => bm.path === activeTab.path)
+                      .map((bm) => bm.line)}
                     vcsMarkers={vcsMarkersByPath[activeTab.path]}
                     jumpToLine={jumpToLine}
                     onChange={(nextValue) => {
@@ -1688,6 +1861,9 @@ export function App() {
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
                     onToggleBreakpoint={(line) => void toggleBreakpointAtLine(activeTab.path, line)}
+                    onToggleBookmark={(line, lineText) =>
+                      toggleBookmarkAtLine(activeTab.path, line, lineText)
+                    }
                     onFindUsages={(sym) => void runFindUsages(sym)}
                     onRequestRenameSymbol={openRenameDialog}
                   />
@@ -1728,6 +1904,9 @@ export function App() {
                       breakpoints={breakpoints
                         .filter((bp) => bp.path === splitTab.path)
                         .map((bp) => bp.line)}
+                      bookmarkLines={bookmarks
+                        .filter((bm) => bm.path === splitTab.path)
+                        .map((bm) => bm.line)}
                       vcsMarkers={vcsMarkersByPath[splitTab.path]}
                       onChange={(nextValue) => {
                         setTabs((prev) =>
@@ -1739,6 +1918,9 @@ export function App() {
                       onSave={saveActiveFile}
                       onCursorChange={() => {}}
                       onToggleBreakpoint={(line) => void toggleBreakpointAtLine(splitTab.path, line)}
+                      onToggleBookmark={(line, lineText) =>
+                        toggleBookmarkAtLine(splitTab.path, line, lineText)
+                      }
                       onFindUsages={(sym) => void runFindUsages(sym)}
                       onRequestRenameSymbol={openRenameDialog}
                     />

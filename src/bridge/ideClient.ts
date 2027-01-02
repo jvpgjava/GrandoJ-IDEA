@@ -1206,7 +1206,30 @@ export const ideClient = {
     if (isTauriRuntime()) {
       return invoke<DapLaunchConfig[]>("dap_load_launch_configs");
     }
-    return [];
+    const raw = mockFiles.get(".grandoj/launch.json");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) return parsed as DapLaunchConfig[];
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          Array.isArray((parsed as { configurations?: unknown }).configurations)
+        ) {
+          return (parsed as { configurations: DapLaunchConfig[] }).configurations;
+        }
+      } catch {
+        // ignore invalid json in preview
+      }
+    }
+    return [
+      {
+        name: "Debug GrandoJ Core (codelldb)",
+        adapter: "codelldb",
+        program: "target/debug/grandoj-idea-tauri",
+        args: [],
+      },
+    ];
   },
 
   async dapToggleBreakpoint(path: string, line: number): Promise<DapBreakpoint[]> {
