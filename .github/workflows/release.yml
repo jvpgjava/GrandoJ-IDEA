@@ -56,6 +56,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "GrandoJ-IDEA ${{ github.ref_name }}"
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }}
