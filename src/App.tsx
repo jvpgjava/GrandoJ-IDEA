@@ -51,11 +51,13 @@ import { BookmarksPanel } from "./components/BookmarksPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { DbPanel } from "./components/DbPanel";
 import { DebugPanel } from "./components/DebugPanel";
+import { DiffViewerModal } from "./components/DiffViewerModal";
 import { FileTree } from "./components/FileTree";
 import { FindUsagesPanel } from "./components/FindUsagesPanel";
 import { GitPanel } from "./components/GitPanel";
 import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
+import { PasteHistoryModal } from "./components/PasteHistoryModal";
 import { type FileDiagnosticsGroup } from "./components/ProblemsPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { StructurePanel } from "./components/StructurePanel";
@@ -68,6 +70,11 @@ import {
   type EditorBookmark,
 } from "./utils/bookmarks";
 import { findActiveSymbolBreadcrumb } from "./utils/breadcrumbs";
+import {
+  loadClipboardHistory,
+  pushClipboardHistory,
+  type ClipboardHistoryEntry,
+} from "./utils/clipboardHistory";
 import {
   filterQuickActions,
   isLineJumpQuery,
@@ -173,6 +180,15 @@ export function App() {
   } | null>(null);
   const [aiWorkspaceFiles, setAiWorkspaceFiles] = useState<string[]>([]);
   const [aiExternalAction, setAiExternalAction] = useState<AiExternalAction | null>(null);
+  const [visualDiff, setVisualDiff] = useState<{ title: string; unifiedDiff: string } | null>(null);
+  const [pasteHistoryOpen, setPasteHistoryOpen] = useState(false);
+  const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryEntry[]>(() =>
+    loadClipboardHistory(),
+  );
+  const [insertClipboardRequest, setInsertClipboardRequest] = useState<{
+    text: string;
+    seq: number;
+  } | null>(null);
   const [memoryMb, setMemoryMb] = useState<number | null>(null);
   const [zenMode, setZenMode] = useState(false);
   const [statusMessage, setStatusMessage] = useState("Pronto");
@@ -806,6 +822,9 @@ export function App() {
         setPaletteQuery(":");
         setPaletteSelectedIndex(0);
         setPaletteOpen(true);
+      } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v") {
+        event.preventDefault();
+        setPasteHistoryOpen((prev) => !prev);
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "t") {
         const lastClosed = closedTabPaths[0];
         if (lastClosed) {
@@ -1256,6 +1275,35 @@ export function App() {
         shortcut: "Ctrl+Shift+Z",
         keywords: "zen focus distraction free",
         run: () => toggleZenMode(),
+      },
+      {
+        id: "clipboard-history",
+        label: "Colar do Histórico (Clipboard History)",
+        shortcut: "Ctrl+Shift+V",
+        keywords: "paste clipboard history copy",
+        run: () => setPasteHistoryOpen(true),
+      },
+      {
+        id: "git-visual-diff",
+        label: "Comparar Alterações do Arquivo no Git (Diff Visual)",
+        keywords: "diff git compare side by side visual",
+        run: () => {
+          if (!activeTab) {
+            setStatusMessage("Abra um arquivo para visualizar o diff Git.");
+            return;
+          }
+          void ideClient
+            .gitDiff(activeTab.path, false)
+            .then((diff) =>
+              setVisualDiff({
+                title: `${activeTab.path} (Working Tree)`,
+                unifiedDiff: diff || "(sem diferenças em relação ao HEAD)",
+              }),
+            )
+            .catch((err) =>
+              setStatusMessage(err instanceof Error ? err.message : String(err)),
+            );
+        },
       },
       {
         id: "toggle-split",
@@ -1871,6 +1919,7 @@ export function App() {
                   onOpenFile={(p) => openFile(p)}
                   onBranchChange={setBranch}
                   onStatusMessage={setStatusMessage}
+                  onOpenVisualDiff={(title, unifiedDiff) => setVisualDiff({ title, unifiedDiff })}
                 />
               )}
 
@@ -2090,6 +2139,7 @@ export function App() {
                     vcsMarkers={vcsMarkersByPath[activeTab.path]}
                     diagnostics={diagnosticsByPath[activeTab.path]}
                     jumpToLine={jumpToLine}
+                    insertClipboardRequest={insertClipboardRequest}
                     onChange={(nextValue) => {
                       setTabs((prev) =>
                         prev.map((tab) =>
@@ -2109,6 +2159,11 @@ export function App() {
                     onRequestRenameSymbol={openRenameDialog}
                     onRunTestAtLine={(target) => runGutterTarget(activeTab.path, target)}
                     onAskAiPrompt={askAiFromIntention}
+                    onCopyText={(copied) =>
+                      setClipboardHistory((prev) =>
+                        pushClipboardHistory(prev, copied, activeTab.path),
+                      )
+                    }
                   />
                 </div>
                 {splitTab ? (
@@ -2170,6 +2225,11 @@ export function App() {
                       onRequestRenameSymbol={openRenameDialog}
                       onRunTestAtLine={(target) => runGutterTarget(splitTab.path, target)}
                       onAskAiPrompt={askAiFromIntention}
+                      onCopyText={(copied) =>
+                        setClipboardHistory((prev) =>
+                          pushClipboardHistory(prev, copied, splitTab.path),
+                        )
+                      }
                     />
                   </div>
                 ) : null}
@@ -2735,6 +2795,33 @@ export function App() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {visualDiff ? (
+        <DiffViewerModal
+          title={visualDiff.title}
+          unifiedDiff={visualDiff.unifiedDiff}
+          onClose={() => setVisualDiff(null)}
+        />
+      ) : null}
+
+      {pasteHistoryOpen ? (
+        <PasteHistoryModal
+          entries={clipboardHistory}
+          onPaste={(text) => {
+            setInsertClipboardRequest((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 }));
+            setPasteHistoryOpen(false);
+          }}
+          onClear={() => {
+            setClipboardHistory([]);
+            try {
+              window.localStorage.removeItem("grandoj_clipboard_history_v1");
+            } catch {
+              // ignore
+            }
+          }}
+          onClose={() => setPasteHistoryOpen(false)}
+        />
       ) : null}
     </div>
   );

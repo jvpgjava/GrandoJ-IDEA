@@ -3192,5 +3192,207 @@ body,
   color: var(--status-err);
 }
 
+/* OpenIDEA Side-by-Side Diff Viewer & Paste History Modals */
+.git-diff-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.diff-viewer-modal {
+  width: min(1040px, 92vw);
+  height: min(740px, 86vh);
+  background: var(--bg-popup);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-island);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.diff-viewer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.diff-viewer-empty {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+.diff-sbs-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.diff-sbs-headers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.diff-sbs-headers > div {
+  padding: 6px 12px;
+}
+
+.diff-sbs-headers > div:first-child {
+  border-right: 1px solid var(--border-subtle);
+}
+
+.diff-sbs-scroll {
+  flex: 1;
+  overflow: auto;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.diff-unified-scroll {
+  padding: 8px 12px;
+}
+
+.diff-sbs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent);
+}
+
+.diff-sbs-cell {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-sbs-cell.is-left {
+  border-right: 1px solid var(--border-subtle);
+}
+
+.diff-sbs-cell.is-left.is-delete,
+.diff-sbs-cell.is-left.is-modify {
+  background: rgba(72, 74, 74, 0.45);
+}
+
+.diff-sbs-cell.is-right.is-insert {
+  background: rgba(41, 68, 54, 0.55);
+}
+
+.diff-sbs-cell.is-right.is-modify {
+  background: rgba(56, 85, 112, 0.5);
+}
+
+.ide-shell.theme-light .diff-sbs-cell.is-right.is-insert,
+.ide-shell.theme-solarized-light .diff-sbs-cell.is-right.is-insert {
+  background: rgba(115, 189, 121, 0.25);
+}
+
+.ide-shell.theme-light .diff-sbs-cell.is-right.is-modify,
+.ide-shell.theme-solarized-light .diff-sbs-cell.is-right.is-modify {
+  background: rgba(112, 174, 255, 0.24);
+}
+
+.diff-sbs-num {
+  flex: none;
+  width: 38px;
+  text-align: right;
+  padding-right: 10px;
+  color: var(--fg-gutter);
+  user-select: none;
+}
+
+.diff-sbs-code {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-editor);
+}
+
+.paste-history-modal {
+  width: min(820px, 90vw);
+  height: min(520px, 80vh);
+  background: var(--bg-popup);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-island);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.paste-history-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 320px 1fr;
+}
+
+.paste-history-list {
+  border-right: 1px solid var(--border-subtle);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.paste-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.paste-history-row.is-selected,
+.paste-history-row:hover {
+  background: var(--bg-selected);
+}
+
+.paste-row-preview {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paste-history-preview {
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg-island);
+}
+
+.paste-history-preview pre {
+  margin: 0;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-editor);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.paste-empty {
+  padding: 28px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 
 
