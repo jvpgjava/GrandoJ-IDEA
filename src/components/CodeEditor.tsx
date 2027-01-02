@@ -18,13 +18,19 @@ import {
   EditorView,
   GutterMarker,
   WidgetType,
+  gutter,
   hoverTooltip,
   keymap,
   lineNumberMarkers,
   lineNumbers,
 } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
-import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
+import {
+  ideClient,
+  type GitLineMarker,
+  type IdeTheme,
+  type KeymapProfile,
+} from "../bridge/ideClient";
 import {
   buildCodeVisionItems,
   formatUsageCountLabel,
@@ -39,6 +45,67 @@ import { getLanguageExtension } from "../utils/languages";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
 const setCodeVisionEffect = StateEffect.define<CodeVisionItem[]>();
+const setVcsMarkersEffect = StateEffect.define<GitLineMarker[]>();
+
+class VcsLineGutterMarker extends GutterMarker {
+  constructor(readonly kind: GitLineMarker["kind"]) {
+    super();
+  }
+
+  eq(other: VcsLineGutterMarker): boolean {
+    return other.kind === this.kind;
+  }
+
+  toDOM() {
+    const bar = document.createElement("span");
+    bar.className = `cm-vcs-bar is-${this.kind}`;
+    bar.title =
+      this.kind === "added"
+        ? "Git: linha adicionada"
+        : this.kind === "deleted"
+          ? "Git: linha removida"
+          : "Git: linha modificada";
+    return bar;
+  }
+}
+
+const vcsMarkerCache: Record<GitLineMarker["kind"], VcsLineGutterMarker> = {
+  added: new VcsLineGutterMarker("added"),
+  modified: new VcsLineGutterMarker("modified"),
+  deleted: new VcsLineGutterMarker("deleted"),
+};
+
+function buildVcsField(initialMarkers: GitLineMarker[]) {
+  const buildSet = (doc: EditorState["doc"], markers: GitLineMarker[]) => {
+    const seen = new Map<number, GitLineMarker["kind"]>();
+    for (const m of markers) {
+      if (m.line >= 1 && m.line <= doc.lines) {
+        seen.set(m.line, m.kind);
+      }
+    }
+    const sortedLines = [...seen.keys()].sort((a, b) => a - b);
+    return RangeSet.of(
+      sortedLines.map((ln) => {
+        const kind = seen.get(ln) ?? "modified";
+        return vcsMarkerCache[kind].range(doc.line(ln).from);
+      }),
+    );
+  };
+
+  return StateField.define<RangeSet<GutterMarker>>({
+    create(state) {
+      return buildSet(state.doc, initialMarkers);
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setVcsMarkersEffect)) {
+          return buildSet(tr.state.doc, effect.value);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+  });
+}
 
 class BreakpointMarker extends GutterMarker {
   elementClass = "cm-bp-active";
@@ -149,6 +216,7 @@ interface CodeEditorProps {
   wordWrap: boolean;
   liteMode: boolean;
   breakpoints?: number[];
+  vcsMarkers?: GitLineMarker[];
   jumpToLine?: { line: number; seq: number } | null;
   onChange: (nextValue: string) => void;
   onSave: () => void;
@@ -171,6 +239,7 @@ export function CodeEditor({
   wordWrap,
   liteMode,
   breakpoints,
+  vcsMarkers,
   jumpToLine,
   onChange,
   onSave,
@@ -199,6 +268,8 @@ export function CodeEditor({
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
+  const initialVcsRef = useRef<GitLineMarker[]>(vcsMarkers ?? []);
+  initialVcsRef.current = vcsMarkers ?? [];
 
   const skipHeavyHighlight = liteMode || value.length > MAX_HIGHLIGHT_CHARS;
 
@@ -317,10 +388,17 @@ export function CodeEditor({
         ]
       : [];
 
+    const vcsField = buildVcsField(initialVcsRef.current);
+
     const extensions = [
       bpField,
+      vcsField,
       codeVisionField,
       ...lineNumberExt,
+      gutter({
+        class: "cm-vcs-gutter",
+        markers: (v) => v.state.field(vcsField),
+      }),
       ...(keymapProfile === "vim" ? [vim()] : []),
       history(),
       keymap.of([
@@ -444,6 +522,14 @@ export function CodeEditor({
       effects: setBreakpointsEffect.of(breakpoints ?? []),
     });
   }, [breakpoints]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: setVcsMarkersEffect.of(vcsMarkers ?? []),
+    });
+  }, [vcsMarkers]);
 
   useEffect(() => {
     const view = viewRef.current;

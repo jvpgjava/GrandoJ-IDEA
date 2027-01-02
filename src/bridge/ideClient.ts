@@ -90,6 +90,11 @@ export interface GitStatusSummary {
   changes: GitChange[];
 }
 
+export interface GitLineMarker {
+  line: number;
+  kind: "added" | "modified" | "deleted";
+}
+
 export interface DiscoveredTask {
   id: string;
   label: string;
@@ -625,6 +630,16 @@ export const ideClient = {
       return invoke<string>("git_diff", { path, staged });
     }
     return `--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,2 @@\n+// Alteração simulada em preview (${staged ? "staged" : "working tree"})`;
+  },
+
+  async gitLineMarkers(path: string): Promise<GitLineMarker[]> {
+    if (isTauriRuntime()) {
+      return invoke<GitLineMarker[]>("git_file_line_markers", { path });
+    }
+    if (path === "src/main.tsx") {
+      return [{ line: 2, kind: "modified" }];
+    }
+    return [];
   },
 
   async gitStage(path: string): Promise<void> {

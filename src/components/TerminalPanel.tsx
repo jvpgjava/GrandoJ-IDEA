@@ -2,14 +2,16 @@ import { listen } from "@tauri-apps/api/event";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { CheckCircle2, FlaskConical, Play, Plus, Trash2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FlaskConical, Play, Plus, Trash2, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   ideClient,
   type CommandOutput,
+  type DiagnosticItem,
   type DiscoveredTask,
   type TestCaseSpec,
 } from "../bridge/ideClient";
+import { ProblemsPanel, type FileDiagnosticsGroup } from "./ProblemsPanel";
 
 interface TerminalEntry {
   command: string;
@@ -25,6 +27,10 @@ interface TerminalSession {
 
 interface TerminalDockProps {
   height?: number;
+  dockView?: "terminal" | "problems";
+  onDockViewChange?: (view: "terminal" | "problems") => void;
+  problems?: FileDiagnosticsGroup[];
+  onJumpToProblem?: (path: string, line: number) => void;
   externalRunTrigger?: { task: DiscoveredTask; seq: number } | null;
   onClose: () => void;
   onStatusMessage: (msg: string) => void;
@@ -32,6 +38,10 @@ interface TerminalDockProps {
 
 export function TerminalDock({
   height,
+  dockView = "terminal",
+  onDockViewChange,
+  problems = [],
+  onJumpToProblem,
   externalRunTrigger,
   onClose,
   onStatusMessage,
@@ -41,6 +51,11 @@ export function TerminalDock({
   ]);
   const [activeId, setActiveId] = useState("term-1");
   const [sidebarMode, setSidebarMode] = useState<"tasks" | "tests">("tasks");
+  const totalProblems = problems.reduce((acc, g) => acc + g.items.length, 0);
+  const totalErrors = problems.reduce(
+    (acc, g) => acc + g.items.filter((i: DiagnosticItem) => i.severity === "error").length,
+    0,
+  );
   const [tasks, setTasks] = useState<DiscoveredTask[]>([]);
   const [tests, setTests] = useState<TestCaseSpec[]>([]);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; ms: number }>>({});
@@ -236,7 +251,7 @@ export function TerminalDock({
     <section
       className="bottom-dock"
       style={height ? { height: `${height}px` } : undefined}
-      aria-label="Terminal e Tarefas"
+      aria-label="Terminal, Tarefas e Problemas"
     >
       <div className="dock-header">
         <div className="dock-tabs">
@@ -244,143 +259,184 @@ export function TerminalDock({
             <button
               key={s.id}
               type="button"
-              className={`dock-tab ${s.id === activeSession.id ? "is-active" : ""}`}
-              onClick={() => setActiveId(s.id)}
+              className={`dock-tab ${dockView === "terminal" && s.id === activeSession.id ? "is-active" : ""}`}
+              onClick={() => {
+                setActiveId(s.id);
+                onDockViewChange?.("terminal");
+              }}
             >
               {s.name}
             </button>
           ))}
-          <button type="button" className="icon-btn" onClick={addSession} title="Nova sessão">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => {
+              addSession();
+              onDockViewChange?.("terminal");
+            }}
+            title="Nova sessão"
+          >
             <Plus size={13} />
+          </button>
+          <span className="dock-tab-divider" />
+          <button
+            type="button"
+            className={`dock-tab ${dockView === "problems" ? "is-active" : ""}`}
+            onClick={() => onDockViewChange?.("problems")}
+            title="Painel de Problemas (Alt+6)"
+          >
+            <AlertTriangle size={11} /> Problemas
+            <span className={`dock-tab-badge ${totalErrors > 0 ? "has-errors" : ""}`}>
+              {totalProblems}
+            </span>
           </button>
         </div>
 
         <div className="dock-actions">
-          <button
-            type="button"
-            className={`dock-tab ${sidebarMode === "tasks" ? "is-active" : ""}`}
-            onClick={() => setSidebarMode("tasks")}
-          >
-            Tarefas
-          </button>
-          <button
-            type="button"
-            className={`dock-tab ${sidebarMode === "tests" ? "is-active" : ""}`}
-            onClick={() => setSidebarMode("tests")}
-          >
-            <FlaskConical size={11} /> Testes ({tests.length})
-          </button>
-          <button type="button" className="icon-btn" onClick={clearCurrent} title="Limpar saída">
-            <Trash2 size={13} />
-          </button>
-          <button type="button" className="icon-btn" onClick={onClose} title="Fechar terminal">
+          {dockView === "terminal" ? (
+            <>
+              <button
+                type="button"
+                className={`dock-tab ${sidebarMode === "tasks" ? "is-active" : ""}`}
+                onClick={() => setSidebarMode("tasks")}
+              >
+                Tarefas
+              </button>
+              <button
+                type="button"
+                className={`dock-tab ${sidebarMode === "tests" ? "is-active" : ""}`}
+                onClick={() => setSidebarMode("tests")}
+              >
+                <FlaskConical size={11} /> Testes ({tests.length})
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={clearCurrent}
+                title="Limpar saída"
+              >
+                <Trash2 size={13} />
+              </button>
+            </>
+          ) : null}
+          <button type="button" className="icon-btn" onClick={onClose} title="Fechar painel inferior">
             <X size={13} />
           </button>
         </div>
       </div>
 
-      <div className="dock-body">
-        <div className="tasks-sidebar">
-          <div className="git-section-title">
-            {sidebarMode === "tasks" ? "TAREFAS DO PROJETO" : "CASOS DE TESTE"}
-          </div>
-          <div className="tasks-list">
-            {sidebarMode === "tasks" ? (
-              tasks.length === 0 ? (
-                <div className="task-empty">Nenhuma tarefa detectada</div>
-              ) : (
-                tasks.map((task) => (
-                  <button
-                    key={task.id}
-                    type="button"
-                    className="task-btn"
-                    disabled={running}
-                    onClick={() => void executeTask(task)}
-                    title={`${task.source}: ${task.label}`}
-                  >
-                    <Play size={11} />
-                    <span>{task.label}</span>
-                  </button>
-                ))
-              )
-            ) : tests.length === 0 ? (
-              <div className="task-empty">Nenhum teste descoberto</div>
-            ) : (
-              tests.map((tc) => {
-                const res = testResults[tc.id];
-                return (
-                  <button
-                    key={tc.id}
-                    type="button"
-                    className="task-btn"
-                    disabled={running}
-                    onClick={() => void runTestCase(tc)}
-                    title={`${tc.framework} · ${tc.file_path}:${tc.line}`}
-                  >
-                    {res ? (
-                      res.ok ? (
-                        <CheckCircle2 size={11} className="lsp-ok" />
-                      ) : (
-                        <XCircle size={11} className="diag-err" />
-                      )
-                    ) : (
-                      <Play size={11} />
-                    )}
-                    <span className="tree-label">{tc.name}</span>
-                  </button>
-                );
-              })
-            )}
-          </div>
+      {dockView === "problems" ? (
+        <div className="dock-body">
+          <ProblemsPanel
+            groups={problems}
+            onJumpToProblem={(targetPath, line) => onJumpToProblem?.(targetPath, line)}
+          />
         </div>
-
-        {isDesktop ? (
-          <div ref={xtermHostRef} className="xterm-host" />
-        ) : (
-          <div className="terminal-pane">
-            <div className="terminal-output">
-              {activeSession.entries.length === 0 ? (
-                <div className="terminal-hint">
-                  Digite um comando abaixo ou clique em uma tarefa/teste ao lado.
-                </div>
+      ) : (
+        <div className="dock-body">
+          <div className="tasks-sidebar">
+            <div className="git-section-title">
+              {sidebarMode === "tasks" ? "TAREFAS DO PROJETO" : "CASOS DE TESTE"}
+            </div>
+            <div className="tasks-list">
+              {sidebarMode === "tasks" ? (
+                tasks.length === 0 ? (
+                  <div className="task-empty">Nenhuma tarefa detectada</div>
+                ) : (
+                  tasks.map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className="task-btn"
+                      disabled={running}
+                      onClick={() => void executeTask(task)}
+                      title={`${task.source}: ${task.label}`}
+                    >
+                      <Play size={11} />
+                      <span>{task.label}</span>
+                    </button>
+                  ))
+                )
+              ) : tests.length === 0 ? (
+                <div className="task-empty">Nenhum teste descoberto</div>
               ) : (
-                activeSession.entries.map((entry, idx) => (
-                  <div key={idx} className="terminal-block">
-                    <div className="terminal-cmd-line">
-                      <span>$ {entry.command}</span>
-                      <span
-                        className={`exit-badge ${entry.output.exit_code === 0 ? "is-ok" : "is-err"}`}
-                      >
-                        exit {entry.output.exit_code} · {entry.output.duration_ms}ms
-                      </span>
-                    </div>
-                    {entry.output.stdout ? (
-                      <pre className="terminal-pre">{entry.output.stdout}</pre>
-                    ) : null}
-                    {entry.output.stderr ? (
-                      <pre className="terminal-pre is-stderr">{entry.output.stderr}</pre>
-                    ) : null}
-                  </div>
-                ))
+                tests.map((tc) => {
+                  const res = testResults[tc.id];
+                  return (
+                    <button
+                      key={tc.id}
+                      type="button"
+                      className="task-btn"
+                      disabled={running}
+                      onClick={() => void runTestCase(tc)}
+                      title={`${tc.framework} · ${tc.file_path}:${tc.line}`}
+                    >
+                      {res ? (
+                        res.ok ? (
+                          <CheckCircle2 size={11} className="lsp-ok" />
+                        ) : (
+                          <XCircle size={11} className="diag-err" />
+                        )
+                      ) : (
+                        <Play size={11} />
+                      )}
+                      <span className="tree-label">{tc.name}</span>
+                    </button>
+                  );
+                })
               )}
             </div>
-
-            <div className="terminal-input-row">
-              <span className="terminal-prompt">$</span>
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={running}
-                placeholder={
-                  running ? "Executando comando..." : "Digite um comando (Enter para rodar)..."
-                }
-              />
-            </div>
           </div>
-        )}
-      </div>
+
+          {isDesktop ? (
+            <div ref={xtermHostRef} className="xterm-host" />
+          ) : (
+            <div className="terminal-pane">
+              <div className="terminal-output">
+                {activeSession.entries.length === 0 ? (
+                  <div className="terminal-hint">
+                    Digite um comando abaixo ou clique em uma tarefa/teste ao lado.
+                  </div>
+                ) : (
+                  activeSession.entries.map((entry, idx) => (
+                    <div key={idx} className="terminal-block">
+                      <div className="terminal-cmd-line">
+                        <span>$ {entry.command}</span>
+                        <span
+                          className={`exit-badge ${entry.output.exit_code === 0 ? "is-ok" : "is-err"}`}
+                        >
+                          exit {entry.output.exit_code} · {entry.output.duration_ms}ms
+                        </span>
+                      </div>
+                      {entry.output.stdout ? (
+                        <pre className="terminal-pre">{entry.output.stdout}</pre>
+                      ) : null}
+                      {entry.output.stderr ? (
+                        <pre className="terminal-pre is-stderr">{entry.output.stderr}</pre>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="terminal-input-row">
+                <span className="terminal-prompt">$</span>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  disabled={running}
+                  placeholder={
+                    running ? "Executando comando..." : "Digite um comando (Enter para rodar)..."
+                  }
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

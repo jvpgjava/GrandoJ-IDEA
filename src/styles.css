@@ -2143,4 +2143,121 @@ body,
   color: var(--text);
 }
 
+/* OpenIDEA VCS Diff Gutter Lane (3px bar between lineNumbers and foldGutter) */
+.cm-vcs-gutter {
+  width: 5px;
+}
+
+.cm-vcs-gutter .cm-gutterElement {
+  padding: 0;
+  position: relative;
+}
+
+.cm-vcs-bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 1px;
+  width: 3px;
+  border-radius: 1px;
+}
+
+.cm-vcs-bar.is-added {
+  background: var(--status-ok);
+}
+
+.cm-vcs-bar.is-modified {
+  background: var(--accent);
+}
+
+.cm-vcs-bar.is-deleted {
+  top: auto;
+  bottom: -3px;
+  height: 0;
+  width: 0;
+  left: 1px;
+  border-radius: 0;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  border-left: 5px solid var(--status-err);
+}
+
+/* Problems Tool Window (Alt+6) */
+.problems-panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.problems-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.problems-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.problem-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 16px;
+}
+
+.problem-msg {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.problem-warn {
+  color: var(--status-warn);
+  flex-shrink: 0;
+}
+
+.problem-info {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.dock-tab-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-subtle);
+  margin: 0 4px;
+}
+
+.dock-tab-badge {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.dock-tab-badge.has-errors {
+  background: color-mix(in srgb, var(--status-err) 22%, transparent);
+  color: var(--status-err);
+}
+
 
