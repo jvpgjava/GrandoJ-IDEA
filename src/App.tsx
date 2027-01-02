@@ -44,6 +44,13 @@ import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { TerminalDock } from "./components/TerminalPanel";
+import {
+  filterQuickActions,
+  isLineJumpQuery,
+  parseLineJumpTarget,
+  stepSelectedIndex,
+  type PaletteQuickAction,
+} from "./utils/commandPalette";
 import { detectLanguageLabel } from "./utils/languages";
 
 interface OpenTab {
@@ -85,6 +92,7 @@ export function App() {
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteSelectedIndex, setPaletteSelectedIndex] = useState(0);
   const [quickFiles, setQuickFiles] = useState<FileEntry[]>([]);
   const [quickSymbols, setQuickSymbols] = useState<DocumentSymbolItem[]>([]);
   const [discoveredTasks, setDiscoveredTasks] = useState<DiscoveredTask[]>([]);
@@ -98,21 +106,26 @@ export function App() {
   const [zenMode, setZenMode] = useState(false);
   const [statusMessage, setStatusMessage] = useState("Pronto");
   const lastShiftTapRef = useRef<number>(0);
+  const preZenLayoutRef = useRef<{ sidebarOpen: boolean; terminalOpen: boolean } | null>(null);
 
   const toggleZenMode = useCallback(() => {
     setZenMode((prev) => {
       const next = !prev;
       if (next) {
+        preZenLayoutRef.current = { sidebarOpen, terminalOpen };
         setSidebarOpen(false);
         setTerminalOpen(false);
         setStatusMessage("Modo Foco / Zen ativado (Ctrl+Shift+Z para sair)");
       } else {
-        setSidebarOpen(true);
+        const restored = preZenLayoutRef.current ?? { sidebarOpen: true, terminalOpen: false };
+        preZenLayoutRef.current = null;
+        setSidebarOpen(restored.sidebarOpen);
+        setTerminalOpen(restored.terminalOpen);
         setStatusMessage("Modo Foco / Zen desativado");
       }
       return next;
     });
-  }, []);
+  }, [sidebarOpen, terminalOpen]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.path === activePath) ?? null,
@@ -490,24 +503,29 @@ export function App() {
 
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
+        setZenMode(false);
         setLeftPanel("search");
         setSidebarOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
         setPaletteQuery("@");
+        setPaletteSelectedIndex(0);
         setPaletteOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "z") {
         event.preventDefault();
         toggleZenMode();
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "b") {
         event.preventDefault();
+        setZenMode(false);
         setSidebarOpen((prev) => !prev);
       } else if (event.altKey && event.key === "1") {
         event.preventDefault();
+        setZenMode(false);
         toggleSidePanel("project");
       } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "g") {
         event.preventDefault();
         setPaletteQuery(":");
+        setPaletteSelectedIndex(0);
         setPaletteOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "t") {
         const lastClosed = closedTabPaths[0];
@@ -515,6 +533,27 @@ export function App() {
           event.preventDefault();
           setClosedTabPaths((prev) => prev.slice(1));
           void openFile(lastClosed);
+        }
+      } else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "w") {
+        if (activePath) {
+          event.preventDefault();
+          if (splitPath === activePath) setSplitPath(null);
+          closeTab(activePath);
+        }
+      } else if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        if (tabs.length > 1 && activePath) {
+          event.preventDefault();
+          const idx = tabs.findIndex((t) => t.path === activePath);
+          if (idx >= 0) {
+            const delta = event.key === "ArrowRight" ? 1 : -1;
+            const nextIdx = (idx + delta + tabs.length) % tabs.length;
+            setActivePath(tabs[nextIdx].path);
+          }
         }
       } else if ((event.ctrlKey || event.metaKey) && event.key === ",") {
         event.preventDefault();
@@ -525,9 +564,11 @@ export function App() {
       ) {
         event.preventDefault();
         setPaletteQuery("");
+        setPaletteSelectedIndex(0);
         setPaletteOpen((prev) => !prev);
       } else if (event.altKey && event.key === "F12") {
         event.preventDefault();
+        setZenMode(false);
         setTerminalOpen((prev) => !prev);
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
@@ -541,6 +582,7 @@ export function App() {
         if (now - lastShiftTapRef.current <= 360) {
           lastShiftTapRef.current = 0;
           setPaletteQuery("");
+          setPaletteSelectedIndex(0);
           setPaletteOpen((prev) => !prev);
         } else {
           lastShiftTapRef.current = now;
@@ -554,7 +596,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [closedTabPaths, openFile, toggleSidePanel, toggleZenMode]);
+  }, [activePath, closedTabPaths, closeTab, openFile, splitPath, tabs, toggleSidePanel, toggleZenMode]);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -591,6 +633,7 @@ export function App() {
 
   const runPrimaryTask = useCallback(() => {
     const primary = discoveredTasks[0];
+    setZenMode(false);
     setTerminalOpen(true);
     if (primary) {
       setRunTrigger((prev) => ({ task: primary, seq: (prev?.seq ?? 0) + 1 }));
@@ -598,6 +641,206 @@ export function App() {
       setStatusMessage("Terminal aberto — nenhuma tarefa automática detectada neste workspace");
     }
   }, [discoveredTasks]);
+
+  const paletteQuickActions = useMemo<PaletteQuickAction[]>(() => {
+    const actions: PaletteQuickAction[] = [
+      {
+        id: "run-primary",
+        label: `Executar Tarefa Principal (${discoveredTasks[0]?.label ?? "Terminal"})`,
+        keywords: "run play terminal cargo test",
+        run: () => runPrimaryTask(),
+      },
+      {
+        id: "toggle-terminal",
+        label: "Alternar Terminal & Tarefas",
+        shortcut: "Alt+F12",
+        keywords: "terminal console test runner tasks",
+        run: () => {
+          setZenMode(false);
+          setTerminalOpen((p) => !p);
+        },
+      },
+      {
+        id: "toggle-sidebar",
+        label: "Ocultar / Mostrar Barra Lateral",
+        shortcut: "Ctrl+B",
+        keywords: "sidebar project explorer",
+        run: () => {
+          setZenMode(false);
+          setSidebarOpen((p) => !p);
+        },
+      },
+      {
+        id: "toggle-zen",
+        label: "Alternar Modo Foco / Zen",
+        shortcut: "Ctrl+Shift+Z",
+        keywords: "zen focus distraction free",
+        run: () => toggleZenMode(),
+      },
+      {
+        id: "toggle-split",
+        label: splitTab ? "Fechar Split do Editor" : "Dividir Editor (Split)",
+        keywords: "split columns pane side by side",
+        run: () => {
+          if (splitTab) {
+            setSplitPath(null);
+          } else {
+            const other = tabs.find((t) => t.path !== activePath) ?? activeTab;
+            if (other) setSplitPath(other.path);
+          }
+        },
+      },
+      {
+        id: "open-debug",
+        label: "Abrir Depurador (DAP)",
+        keywords: "debug breakpoints call stack",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("debug");
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: "open-ai",
+        label: "Abrir CreatingJ AI",
+        keywords: "ai chat assistant creatingj",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("ai");
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: "toggle-lite",
+        label: "Alternar Modo Lite (Baixo Consumo)",
+        keywords: "lite memory ram performance",
+        run: () => {
+          void toggleLiteMode();
+        },
+      },
+      {
+        id: "toggle-theme",
+        label: "Alternar Tema (GrandoJ Dark / Light)",
+        keywords: "theme dark light islands",
+        run: () => {
+          void toggleTheme();
+        },
+      },
+      {
+        id: "save-file",
+        label: "Salvar Arquivo Atual",
+        shortcut: "Ctrl+S",
+        keywords: "save write",
+        run: () => {
+          void saveActiveFile();
+        },
+      },
+    ];
+    if (closedTabPaths.length > 0) {
+      actions.push({
+        id: "reopen-tab",
+        label: "Reabrir Última Aba Fechada",
+        shortcut: "Ctrl+Shift+T",
+        keywords: "reopen tab undo",
+        run: () => {
+          const lastClosed = closedTabPaths[0];
+          if (lastClosed) {
+            setClosedTabPaths((prev) => prev.slice(1));
+            void openFile(lastClosed);
+          }
+        },
+      });
+    }
+    if (tabs.length > 0) {
+      actions.push({
+        id: "close-all-tabs",
+        label: "Fechar Todas as Abas",
+        keywords: "close tabs clear",
+        run: () => {
+          setTabs([]);
+          setActivePath(null);
+          setSplitPath(null);
+        },
+      });
+    }
+    return actions;
+  }, [
+    activePath,
+    activeTab,
+    closedTabPaths,
+    discoveredTasks,
+    openFile,
+    runPrimaryTask,
+    saveActiveFile,
+    splitTab,
+    tabs,
+    toggleLiteMode,
+    toggleTheme,
+    toggleZenMode,
+  ]);
+
+  const filteredQuickActions = useMemo(
+    () => filterQuickActions(paletteQuickActions, paletteQuery),
+    [paletteQuickActions, paletteQuery],
+  );
+
+  const paletteEntries = useMemo(() => {
+    const items: Array<{ id: string; run: () => void }> = [];
+    if (isLineJumpQuery(paletteQuery) && activeTab) {
+      const targetLine = parseLineJumpTarget(paletteQuery);
+      items.push({
+        id: "line-jump",
+        run: () => {
+          if (targetLine !== null) {
+            setJumpToLine((prev) => ({ line: targetLine, seq: (prev?.seq ?? 0) + 1 }));
+            setPaletteOpen(false);
+          }
+        },
+      });
+      return items;
+    }
+    for (const file of quickFiles) {
+      items.push({
+        id: `file:${file.path}`,
+        run: () => {
+          void openFile(file.path);
+          setPaletteOpen(false);
+        },
+      });
+    }
+    for (let idx = 0; idx < quickSymbols.length; idx += 1) {
+      const sym = quickSymbols[idx];
+      items.push({
+        id: `sym:${sym.name}:${sym.line}:${idx}`,
+        run: () => {
+          setJumpToLine((prev) => ({ line: sym.line, seq: (prev?.seq ?? 0) + 1 }));
+          setPaletteOpen(false);
+        },
+      });
+    }
+    for (const action of filteredQuickActions) {
+      items.push({
+        id: `action:${action.id}`,
+        run: () => {
+          action.run();
+          setPaletteOpen(false);
+        },
+      });
+    }
+    return items;
+  }, [activeTab, filteredQuickActions, openFile, paletteQuery, quickFiles, quickSymbols]);
+
+  useEffect(() => {
+    setPaletteSelectedIndex(0);
+  }, [paletteOpen, paletteQuery]);
+
+  useEffect(() => {
+    if (paletteEntries.length === 0) {
+      setPaletteSelectedIndex(0);
+    } else if (paletteSelectedIndex >= paletteEntries.length) {
+      setPaletteSelectedIndex(paletteEntries.length - 1);
+    }
+  }, [paletteEntries.length, paletteSelectedIndex]);
 
   const themeClass = settings?.theme === "grandoj_light" ? "theme-light" : "theme-dark";
 
@@ -740,80 +983,82 @@ export function App() {
       ) : null}
 
       <div className="ide-main">
-        <aside className="tool-rail" aria-label="Painéis laterais">
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "project" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("project")}
-            title="Projeto (Alt+1)"
-          >
-            <FolderTree size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "search" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("search")}
-            title="Buscar (Ctrl+Shift+F)"
-          >
-            <Search size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "git" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("git")}
-            title="Git Integrado"
-          >
-            <GitBranch size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "lsp" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("lsp")}
-            title="Estrutura & LSP"
-          >
-            <Braces size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "http" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("http")}
-            title="Cliente HTTP"
-          >
-            <Globe size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "db" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("db")}
-            title="Banco SQLite"
-          >
-            <Database size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("debug")}
-            title="Depurador (DAP)"
-          >
-            <Bug size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
-            onClick={() => setTerminalOpen((prev) => !prev)}
-            title="Terminal e Tarefas (Alt+F12)"
-          >
-            <Terminal size={18} />
-          </button>
-          <button
-            type="button"
-            className={`rail-btn ${sidebarOpen && leftPanel === "ai" ? "is-active" : ""}`}
-            onClick={() => toggleSidePanel("ai")}
-            title="CreatingJ AI"
-          >
-            <Sparkles size={18} />
-          </button>
-        </aside>
+        {!zenMode ? (
+          <aside className="tool-rail" aria-label="Painéis laterais">
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "project" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("project")}
+              title="Projeto (Alt+1)"
+            >
+              <FolderTree size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "search" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("search")}
+              title="Buscar (Ctrl+Shift+F)"
+            >
+              <Search size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "git" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("git")}
+              title="Git Integrado"
+            >
+              <GitBranch size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "lsp" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("lsp")}
+              title="Estrutura & LSP"
+            >
+              <Braces size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "http" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("http")}
+              title="Cliente HTTP"
+            >
+              <Globe size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "db" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("db")}
+              title="Banco SQLite"
+            >
+              <Database size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("debug")}
+              title="Depurador (DAP)"
+            >
+              <Bug size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
+              onClick={() => setTerminalOpen((prev) => !prev)}
+              title="Terminal e Tarefas (Alt+F12)"
+            >
+              <Terminal size={18} />
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "ai" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("ai")}
+              title="CreatingJ AI"
+            >
+              <Sparkles size={18} />
+            </button>
+          </aside>
+        ) : null}
 
         {sidebarOpen ? (
           <>
@@ -1021,7 +1266,18 @@ export function App() {
           {activeTab ? (
             <>
               <div className="breadcrumbs-bar">
-                <span>{workspace?.name ?? "workspace"}</span>
+                <button
+                  type="button"
+                  className="crumb-btn"
+                  onClick={() => {
+                    setZenMode(false);
+                    setLeftPanel("project");
+                    setSidebarOpen(true);
+                  }}
+                  title="Focar árvore do Projeto (Alt+1)"
+                >
+                  {workspace?.name ?? "workspace"}
+                </button>
                 {activeTab.path.split("/").map((segment, idx) => (
                   <span key={`${segment}-${idx}`} className="crumb-segment">
                     / {segment}
@@ -1217,12 +1473,21 @@ export function App() {
                 value={paletteQuery}
                 onChange={(e) => setPaletteQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && paletteQuery.trim().startsWith(":") && activeTab) {
-                    const lineNum = Number(paletteQuery.trim().slice(1));
-                    if (Number.isFinite(lineNum) && lineNum >= 1) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setPaletteSelectedIndex((prev) =>
+                      stepSelectedIndex(prev, 1, paletteEntries.length),
+                    );
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setPaletteSelectedIndex((prev) =>
+                      stepSelectedIndex(prev, -1, paletteEntries.length),
+                    );
+                  } else if (e.key === "Enter") {
+                    const selected = paletteEntries[paletteSelectedIndex] ?? paletteEntries[0];
+                    if (selected) {
                       e.preventDefault();
-                      setJumpToLine((prev) => ({ line: Math.floor(lineNum), seq: (prev?.seq ?? 0) + 1 }));
-                      setPaletteOpen(false);
+                      selected.run();
                     }
                   }
                 }}
@@ -1230,146 +1495,97 @@ export function App() {
               />
             </div>
             <div className="palette-scroll">
-              {paletteQuery.trim().startsWith(":") && activeTab ? (
+              {isLineJumpQuery(paletteQuery) && activeTab ? (
                 <button
                   type="button"
-                  className="palette-item"
-                  onClick={() => {
-                    const lineNum = Number(paletteQuery.trim().slice(1));
-                    if (Number.isFinite(lineNum) && lineNum >= 1) {
-                      setJumpToLine((prev) => ({ line: Math.floor(lineNum), seq: (prev?.seq ?? 0) + 1 }));
-                      setPaletteOpen(false);
-                    }
-                  }}
+                  className={`palette-item ${paletteSelectedIndex === 0 ? "is-selected" : ""}`}
+                  onMouseEnter={() => setPaletteSelectedIndex(0)}
+                  onClick={() => paletteEntries[0]?.run()}
                 >
                   <span>
-                    Ir para linha {Math.max(1, Math.floor(Number(paletteQuery.trim().slice(1)) || 1))}
+                    Ir para linha {parseLineJumpTarget(paletteQuery) ?? 1}
                   </span>
                   <span className="palette-sub">{activeTab.path}</span>
                 </button>
               ) : (
                 <>
-                  <div className="git-section-title">ARQUIVOS ({quickFiles.length})</div>
-                  {quickFiles.map((file) => (
-                    <button
-                      key={file.path}
-                      type="button"
-                      className="palette-item"
-                      onClick={() => {
-                        void openFile(file.path);
-                        setPaletteOpen(false);
-                      }}
-                    >
-                      <span>{file.name}</span>
-                      <span className="palette-sub">{file.path}</span>
-                    </button>
-                  ))}
-                  {quickSymbols.length > 0 ? (
+                  {quickFiles.length > 0 ? (
                     <>
-                      <div className="git-section-title">SÍMBOLOS ({quickSymbols.length})</div>
-                      {quickSymbols.map((sym, idx) => (
+                      <div className="git-section-title">ARQUIVOS ({quickFiles.length})</div>
+                      {quickFiles.map((file, idx) => (
                         <button
-                          key={`${sym.name}:${sym.line}:${idx}`}
+                          key={file.path}
                           type="button"
-                          className="palette-item"
+                          className={`palette-item ${paletteSelectedIndex === idx ? "is-selected" : ""}`}
+                          onMouseEnter={() => setPaletteSelectedIndex(idx)}
                           onClick={() => {
-                            setJumpToLine((prev) => ({ line: sym.line, seq: (prev?.seq ?? 0) + 1 }));
+                            void openFile(file.path);
                             setPaletteOpen(false);
                           }}
                         >
-                          <span>{sym.name}</span>
-                          <span className="palette-sub">
-                            {sym.kind} · : {sym.line}
-                          </span>
+                          <span>{file.name}</span>
+                          <span className="palette-sub">{file.path}</span>
                         </button>
                       ))}
                     </>
                   ) : null}
+                  {quickSymbols.length > 0 ? (
+                    <>
+                      <div className="git-section-title">SÍMBOLOS ({quickSymbols.length})</div>
+                      {quickSymbols.map((sym, idx) => {
+                        const flatIdx = quickFiles.length + idx;
+                        return (
+                          <button
+                            key={`${sym.name}:${sym.line}:${idx}`}
+                            type="button"
+                            className={`palette-item ${paletteSelectedIndex === flatIdx ? "is-selected" : ""}`}
+                            onMouseEnter={() => setPaletteSelectedIndex(flatIdx)}
+                            onClick={() => {
+                              setJumpToLine((prev) => ({ line: sym.line, seq: (prev?.seq ?? 0) + 1 }));
+                              setPaletteOpen(false);
+                            }}
+                          >
+                            <span>{sym.name}</span>
+                            <span className="palette-sub">
+                              {sym.kind} · : {sym.line}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </>
+                  ) : null}
+                  {filteredQuickActions.length > 0 ? (
+                    <>
+                      <div className="git-section-title">AÇÕES RÁPIDAS</div>
+                      {filteredQuickActions.map((action, idx) => {
+                        const flatIdx = quickFiles.length + quickSymbols.length + idx;
+                        return (
+                          <button
+                            key={action.id}
+                            type="button"
+                            className={`palette-item ${paletteSelectedIndex === flatIdx ? "is-selected" : ""}`}
+                            onMouseEnter={() => setPaletteSelectedIndex(flatIdx)}
+                            onClick={() => {
+                              action.run();
+                              setPaletteOpen(false);
+                            }}
+                          >
+                            <span>{action.label}</span>
+                            {action.shortcut ? (
+                              <span className="palette-sub">{action.shortcut}</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </>
+                  ) : null}
+                  {paletteEntries.length === 0 ? (
+                    <div className="palette-item">
+                      <span className="palette-sub">Nenhum arquivo, símbolo ou ação encontrado.</span>
+                    </div>
+                  ) : null}
                 </>
               )}
-              <div className="git-section-title">AÇÕES RÁPIDAS</div>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  runPrimaryTask();
-                  setPaletteOpen(false);
-                }}
-              >
-                Executar Tarefa Principal ({discoveredTasks[0]?.label ?? "Terminal"})
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  setTerminalOpen((p) => !p);
-                  setPaletteOpen(false);
-                }}
-              >
-                Alternar Terminal &amp; Tarefas (Alt+F12)
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  setSidebarOpen((p) => !p);
-                  setPaletteOpen(false);
-                }}
-              >
-                Ocultar / Mostrar Barra Lateral (Ctrl+B)
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  setLeftPanel("debug");
-                  setSidebarOpen(true);
-                  setPaletteOpen(false);
-                }}
-              >
-                Abrir Depurador (DAP)
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  setLeftPanel("ai");
-                  setSidebarOpen(true);
-                  setPaletteOpen(false);
-                }}
-              >
-                Abrir CreatingJ AI
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  void toggleLiteMode();
-                  setPaletteOpen(false);
-                }}
-              >
-                Alternar Modo Lite (Baixo Consumo)
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  void toggleTheme();
-                  setPaletteOpen(false);
-                }}
-              >
-                Alternar Tema (GrandoJ Dark / Light)
-              </button>
-              <button
-                type="button"
-                className="palette-item"
-                onClick={() => {
-                  void saveActiveFile();
-                  setPaletteOpen(false);
-                }}
-              >
-                Salvar Arquivo Atual (Ctrl+S)
-              </button>
             </div>
           </div>
         </div>

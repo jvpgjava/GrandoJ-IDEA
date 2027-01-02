@@ -544,6 +544,21 @@ body,
   margin-top: -6px;
 }
 
+.crumb-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 1px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.crumb-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .editor-container {
   flex: 1;
   min-height: 0;
@@ -644,7 +659,8 @@ body,
   font-size: 12px;
 }
 
-.palette-item:hover {
+.palette-item:hover,
+.palette-item.is-selected {
   background: var(--bg-selected);
   color: var(--text);
 }
@@ -657,7 +673,8 @@ body,
   white-space: nowrap;
 }
 
-.palette-item:hover .palette-sub {
+.palette-item:hover .palette-sub,
+.palette-item.is-selected .palette-sub {
   color: var(--text-secondary);
 }
 
