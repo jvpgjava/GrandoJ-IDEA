@@ -59,3 +59,53 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }}
+
+      - name: Package & upload Windows Portable ZIP
+        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          $relDir = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          $staging = "portable-win"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          $exe = Get-ChildItem -Path $relDir -Filter "*.exe" | Where-Object { $_.Name -match "grandoj" } | Select-Object -First 1
+          if (-not $exe) { throw "Executable not found in $relDir" }
+          Copy-Item $exe.FullName "$staging/GrandoJ-IDEA.exe"
+          $wv = Join-Path $relDir "WebView2Loader.dll"
+          if (Test-Path $wv) { Copy-Item $wv "$staging/WebView2Loader.dll" }
+          Set-Content -Path "$staging/portable.txt" -Value "GrandoJ-IDEA Portable Mode: settings, trusted workspaces, and CreatingJ session are stored in ./grandoj-data." -Encoding UTF8
+          $zipName = "GrandoJ-IDEA_${ver}_windows-x64-portable.zip"
+          Compress-Archive -Path "$staging/*" -DestinationPath $zipName -Force
+          for ($i = 0; $i -lt 5; $i++) {
+            gh release upload $tag $zipName --clobber
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 6
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package & upload Linux Portable tar.gz
+        if: matrix.platform == 'ubuntu-22.04' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          VER="${TAG#v}"
+          REL_DIR="src-tauri/target/x86_64-unknown-linux-gnu/release"
+          BIN_PATH=""
+          for cand in "$REL_DIR/grandoj-idea-tauri" "$REL_DIR/GrandoJ-IDEA"; do
+            if [ -f "$cand" ]; then BIN_PATH="$cand"; break; fi
+          done
+          if [ -z "$BIN_PATH" ]; then echo "Binary not found in $REL_DIR"; ls -la "$REL_DIR"; exit 1; fi
+          STAGING="GrandoJ-IDEA_${VER}_linux-x64-portable"
+          mkdir -p "$STAGING"
+          cp "$BIN_PATH" "$STAGING/GrandoJ-IDEA"
+          chmod +x "$STAGING/GrandoJ-IDEA"
+          printf "GrandoJ-IDEA Portable Mode: settings, trusted workspaces, and CreatingJ session are stored in ./grandoj-data.\n" > "$STAGING/portable.txt"
+          TAR_NAME="GrandoJ-IDEA_${VER}_linux-x64-portable.tar.gz"
+          tar -czf "$TAR_NAME" "$STAGING"
+          for i in 1 2 3 4 5; do
+            gh release upload "$TAG" "$TAR_NAME" --clobber && break || sleep 6
+          done

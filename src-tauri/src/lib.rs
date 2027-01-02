@@ -42,7 +42,25 @@ pub struct AppState {
     pub config_dir: PathBuf,
 }
 
+fn portable_dir_if_enabled(exe_dir: &std::path::Path, force_flag: bool) -> Option<PathBuf> {
+    if force_flag
+        || exe_dir.join("portable.txt").is_file()
+        || exe_dir.join(".portable").is_file()
+        || exe_dir.join("grandoj-data").is_dir()
+    {
+        return Some(exe_dir.join("grandoj-data"));
+    }
+    None
+}
+
 fn resolve_config_dir() -> PathBuf {
+    let force_portable = std::env::args().any(|a| a == "--portable");
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent()
+        && let Some(portable_dir) = portable_dir_if_enabled(exe_dir, force_portable)
+    {
+        return portable_dir;
+    }
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg).join("grandoj-idea");
     }
@@ -1175,3 +1193,29 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("erro ao iniciar GrandoJ-IDEA");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::portable_dir_if_enabled;
+    use std::fs;
+
+    #[test]
+    fn detects_portable_mode_from_marker_file_or_flag() {
+        let tmp = std::env::temp_dir().join(format!(
+            "grandoj_portable_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&tmp).unwrap();
+        assert!(portable_dir_if_enabled(&tmp, false).is_none());
+        assert_eq!(portable_dir_if_enabled(&tmp, true), Some(tmp.join("grandoj-data")));
+
+        fs::write(tmp.join("portable.txt"), "1").unwrap();
+        assert_eq!(portable_dir_if_enabled(&tmp, false), Some(tmp.join("grandoj-data")));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
