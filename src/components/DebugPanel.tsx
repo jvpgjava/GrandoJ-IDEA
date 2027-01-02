@@ -19,6 +19,8 @@ import {
 interface DebugPanelProps {
   activePath: string | null;
   cursorLine: number;
+  externalBreakpoints?: DapBreakpoint[];
+  onBreakpointsUpdated?: (bps: DapBreakpoint[]) => void;
   onOpenFileLine: (path: string, line: number) => void;
   onStatusMessage: (msg: string) => void;
 }
@@ -26,12 +28,14 @@ interface DebugPanelProps {
 export function DebugPanel({
   activePath,
   cursorLine,
+  externalBreakpoints,
+  onBreakpointsUpdated,
   onOpenFileLine,
   onStatusMessage,
 }: DebugPanelProps) {
   const [adapters, setAdapters] = useState<DapAdapterStatus[]>([]);
   const [configs, setConfigs] = useState<DapLaunchConfig[]>([]);
-  const [breakpoints, setBreakpoints] = useState<DapBreakpoint[]>([]);
+  const [breakpoints, setBreakpoints] = useState<DapBreakpoint[]>(externalBreakpoints ?? []);
   const [adapterCmd, setAdapterCmd] = useState("codelldb");
   const [program, setProgram] = useState("target/debug/app");
   const [snapshot, setSnapshot] = useState<DapSnapshot>({
@@ -45,13 +49,26 @@ export function DebugPanel({
   useEffect(() => {
     ideClient.dapListAdapters().then(setAdapters).catch(() => {});
     ideClient.dapLoadLaunchConfigs().then(setConfigs).catch(() => {});
-    ideClient.dapListBreakpoints().then(setBreakpoints).catch(() => {});
+    ideClient
+      .dapListBreakpoints()
+      .then((list) => {
+        setBreakpoints(list);
+        onBreakpointsUpdated?.(list);
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (externalBreakpoints) {
+      setBreakpoints(externalBreakpoints);
+    }
+  }, [externalBreakpoints]);
 
   const toggleCurrentLineBp = async () => {
     if (!activePath) return;
     const list = await ideClient.dapToggleBreakpoint(activePath, cursorLine);
     setBreakpoints(list);
+    onBreakpointsUpdated?.(list);
     onStatusMessage(`Breakpoint alternado em ${activePath}:${cursorLine}`);
   };
 

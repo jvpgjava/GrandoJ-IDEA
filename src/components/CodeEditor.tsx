@@ -4,12 +4,49 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { foldGutter, foldKeymap, indentUnit } from "@codemirror/language";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorState } from "@codemirror/state";
+import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { EditorView, GutterMarker, gutter, keymap, lineNumbers } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
 import { getLanguageExtension } from "../utils/languages";
+
+const setBreakpointsEffect = StateEffect.define<number[]>();
+
+class BreakpointMarker extends GutterMarker {
+  toDOM() {
+    const dot = document.createElement("span");
+    dot.className = "cm-bp-dot";
+    dot.textContent = "●";
+    dot.title = "Breakpoint (clique ou F9 para remover)";
+    return dot;
+  }
+}
+
+const bpMarker = new BreakpointMarker();
+
+function buildBreakpointField(initialLines: number[]) {
+  const buildSet = (doc: EditorState["doc"], lines: number[]) => {
+    const sorted = [...new Set(lines)]
+      .filter((ln) => ln >= 1 && ln <= doc.lines)
+      .sort((a, b) => a - b);
+    return RangeSet.of(sorted.map((ln) => bpMarker.range(doc.line(ln).from)));
+  };
+
+  return StateField.define<RangeSet<GutterMarker>>({
+    create(state) {
+      return buildSet(state.doc, initialLines);
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setBreakpointsEffect)) {
+          return buildSet(tr.state.doc, effect.value);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+  });
+}
 
 interface CodeEditorProps {
   path: string;
@@ -21,11 +58,13 @@ interface CodeEditorProps {
   showLineNumbers: boolean;
   wordWrap: boolean;
   liteMode: boolean;
+  breakpoints?: number[];
   jumpToLine?: { line: number; seq: number } | null;
   onChange: (nextValue: string) => void;
   onSave: () => void;
   onCursorChange: (line: number, col: number) => void;
   onGotoDefinition?: (path: string, line: number) => void;
+  onToggleBreakpoint?: (line: number) => void;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -40,16 +79,32 @@ export function CodeEditor({
   showLineNumbers,
   wordWrap,
   liteMode,
+  breakpoints,
   jumpToLine,
   onChange,
   onSave,
   onCursorChange,
   onGotoDefinition,
+  onToggleBreakpoint,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const callbacksRef = useRef({ onChange, onSave, onCursorChange, onGotoDefinition });
-  callbacksRef.current = { onChange, onSave, onCursorChange, onGotoDefinition };
+  const callbacksRef = useRef({
+    onChange,
+    onSave,
+    onCursorChange,
+    onGotoDefinition,
+    onToggleBreakpoint,
+  });
+  callbacksRef.current = {
+    onChange,
+    onSave,
+    onCursorChange,
+    onGotoDefinition,
+    onToggleBreakpoint,
+  };
+  const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
+  initialBreakpointsRef.current = breakpoints ?? [];
 
   const skipHeavyHighlight = liteMode || value.length > MAX_HIGHLIGHT_CHARS;
 
@@ -113,7 +168,22 @@ export function CodeEditor({
       { delay: 450 },
     );
 
+    const bpField = buildBreakpointField(initialBreakpointsRef.current);
+
     const extensions = [
+      bpField,
+      gutter({
+        class: "cm-bp-gutter",
+        markers: (v) => v.state.field(bpField),
+        initialSpacer: () => bpMarker,
+        domEventHandlers: {
+          mousedown(view, line) {
+            const ln = view.state.doc.lineAt(line.from).number;
+            callbacksRef.current.onToggleBreakpoint?.(ln);
+            return true;
+          },
+        },
+      }),
       ...(keymapProfile === "vim" ? [vim()] : []),
       history(),
       keymap.of([
@@ -126,6 +196,14 @@ export function CodeEditor({
           key: "Mod-s",
           run: () => {
             callbacksRef.current.onSave();
+            return true;
+          },
+        },
+        {
+          key: "F9",
+          run: (view) => {
+            const ln = view.state.doc.lineAt(view.state.selection.main.head).number;
+            callbacksRef.current.onToggleBreakpoint?.(ln);
             return true;
           },
         },
@@ -224,6 +302,14 @@ export function CodeEditor({
       viewRef.current = null;
     };
   }, [path, theme, keymapProfile, fontSize, tabSize, showLineNumbers, wordWrap, skipHeavyHighlight]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: setBreakpointsEffect.of(breakpoints ?? []),
+    });
+  }, [breakpoints]);
 
   useEffect(() => {
     const view = viewRef.current;

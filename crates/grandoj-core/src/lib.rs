@@ -157,6 +157,34 @@ pub fn load_json_or_default<T: for<'de> Deserialize<'de> + Default>(path: &Path)
         .unwrap_or_default()
 }
 
+/// Retorna a memória RSS aproximada do processo atual em MB (para o indicador da barra de status).
+pub fn read_process_rss_mb() -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        let statm = fs::read_to_string("/proc/self/statm").ok()?;
+        let rss_pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+        let bytes = rss_pages.saturating_mul(4096);
+        return Some((bytes as f64) / (1024.0 * 1024.0));
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let pid = std::process::id().to_string();
+        let out = std::process::Command::new("ps")
+            .args(["-o", "rss=", "-p", &pid])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let kb: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        return Some((kb as f64) / 1024.0);
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 /// Erros de domínio compartilhados do núcleo da IDE.
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -247,5 +275,14 @@ mod tests {
         assert_eq!(store.paths[0], "/tmp/delta");
         assert_eq!(store.paths[1], "/tmp/alpha");
         assert_eq!(store.paths[2], "/tmp/gamma");
+    }
+
+    #[test]
+    fn reads_process_rss_when_available() {
+        #[cfg(target_os = "linux")]
+        {
+            let mb = read_process_rss_mb().expect("linux /proc/self/statm");
+            assert!(mb > 0.1);
+        }
     }
 }

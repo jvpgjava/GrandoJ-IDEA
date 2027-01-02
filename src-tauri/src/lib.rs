@@ -118,6 +118,11 @@ fn list_recent_workspaces(state: State<'_, AppState>) -> Result<Vec<String>, Str
 }
 
 #[tauri::command]
+fn get_memory_usage_mb() -> Option<f64> {
+    grandoj_core::read_process_rss_mb()
+}
+
+#[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<IdeSettings, String> {
     let settings = state.settings.lock().map_err(|e| e.to_string())?;
     Ok(settings.clone())
@@ -706,6 +711,7 @@ pub fn run() {
             set_workspace_trust,
             open_workspace_dir,
             list_recent_workspaces,
+            get_memory_usage_mb,
             get_settings,
             update_settings,
             list_workspace_tree,
