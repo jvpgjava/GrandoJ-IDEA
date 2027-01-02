@@ -60,4 +60,43 @@ describe("ideClient preview mode", () => {
     expect(hover?.source).toBe("grandoj-preview-lsp");
     expect(hover?.contents).toContain("struct IdeSettings");
   });
+
+  it("supports CreatingJ password login, modes, usage, projects, agent run, and secret attachment gating", async () => {
+    await ideClient.aiLogout();
+    const logged = await ideClient.aiLoginPassword("joao@creatingj.dev", "pass123");
+    expect(logged.user_email).toBe("joao@creatingj.dev");
+
+    const modeCfg = await ideClient.aiSetAssistantMode("ARCHITECT");
+    expect(modeCfg.assistant_mode).toBe("ARCHITECT");
+
+    const routingCfg = await ideClient.aiSetRoutingPreference("QUALITY");
+    expect(routingCfg.routing_preference).toBe("QUALITY");
+
+    const usage = await ideClient.aiUsage();
+    expect(usage.summary_line).toContain("tokens");
+
+    const projects = await ideClient.aiListProjects();
+    expect(projects.length).toBeGreaterThan(0);
+
+    const run = await ideClient.aiAgentRun(projects[0].id, {
+      goal: "Analisar arquitetura",
+      workspaceFiles: [],
+      includeProjectRag: true,
+      ragTopK: 5,
+    });
+    expect(run.proposals.length).toBe(2);
+
+    const execRes = await ideClient.aiAgentExecuteLocal(run.proposals[0]);
+    expect(execRes.ok).toBe(true);
+    expect(execRes.evidence).toContain("evidência local");
+
+    const history = await ideClient.aiGetConversationHistory("preview-conv-1");
+    expect(history.messages.length).toBeGreaterThan(0);
+
+    const secretGate = await ideClient.aiReadAttachment(".env.local", false, false);
+    expect(secretGate.status).toBe("needs_confirmation");
+    if (secretGate.status === "needs_confirmation") {
+      expect(secretGate.gate).toBe("secret");
+    }
+  });
 });

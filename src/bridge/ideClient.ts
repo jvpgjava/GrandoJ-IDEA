@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 export type KeymapProfile = "intellij" | "vim" | "hybrid";
@@ -193,14 +194,29 @@ export interface HttpResponsePayload {
   is_json: boolean;
 }
 
+export type AiProvider = "creatingj" | "openai";
+export type AssistantMode = "DEFAULT" | "EDU" | "ARCHITECT";
+export type RoutingPreference = "AUTO" | "FAST" | "QUALITY" | "PRIVATE";
+
+export interface CreatingJProject {
+  id: string;
+  name: string;
+}
+
 export interface CreatingJConfig {
+  provider: AiProvider;
   api_base_url: string;
   web_app_url: string;
   access_token: string;
-  refresh_token?: string;
+  refresh_token: string;
   user_email?: string | null;
-  client_id?: string;
+  client_id: string;
+  model_id: string;
   max_context_bytes: number;
+  assistant_mode: AssistantMode;
+  routing_preference: RoutingPreference;
+  consented_keys: string[];
+  workspace_projects: Record<string, CreatingJProject>;
 }
 
 export interface CreatingJSystemStatus {
@@ -208,6 +224,15 @@ export interface CreatingJSystemStatus {
   apiVersion: string;
   status: string;
   timestamp: string;
+}
+
+export interface UsageResponse {
+  usedTokens?: number | null;
+  remainingTokens?: number | null;
+  usedRequests?: number | null;
+  remainingRequests?: number | null;
+  recentRecords?: unknown[] | null;
+  summary_line: string;
 }
 
 export interface ConversationSummary {
@@ -218,12 +243,125 @@ export interface ConversationSummary {
   updatedAt: string;
 }
 
-export interface AiReplyResult {
-  conversation_id: string;
+export interface ConversationMessageItem {
+  role: "user" | "assistant";
   content: string;
-  generation_id?: string | null;
-  total_tokens?: number | null;
 }
+
+export interface ConversationHistoryResponse {
+  id: string;
+  title: string;
+  messages: ConversationMessageItem[];
+}
+
+export interface SendImageAttachment {
+  name: string;
+  mime: string;
+  dataBase64: string;
+}
+
+export interface SendMessageOptions {
+  requestId?: string;
+  projectId?: string | null;
+  assistantMode?: AssistantMode;
+  routingPreference?: RoutingPreference;
+  attachments?: SendImageAttachment[];
+  strictLength?: boolean;
+}
+
+export interface AiStreamChunkPayload {
+  requestId: string;
+  conversationId: string;
+  delta: string;
+  modelId?: string | null;
+  providerId?: string | null;
+}
+
+export interface AiReplyResult {
+  conversationId: string;
+  content: string;
+  generationId?: string | null;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+  totalTokens?: number | null;
+  modelId?: string | null;
+  providerId?: string | null;
+}
+
+export interface WorkspaceFileInput {
+  path: string;
+  content: string;
+}
+
+export interface AgentRunRequest {
+  goal: string;
+  workspaceFiles: WorkspaceFileInput[];
+  includeProjectRag: boolean;
+  ragTopK: number;
+}
+
+export interface AgentProposal {
+  id?: string | null;
+  toolName: string;
+  targetPath?: string | null;
+  command?: string | null;
+  rationale: string;
+  scenario?: string | null;
+  url?: string | null;
+  actionName?: string | null;
+  pattern?: string | null;
+  policyDecision: string;
+  policyReason: string;
+  policy: string;
+  policyLine: string;
+  approvalStatus: string;
+  stepIndex?: number | null;
+  decision?: string | null;
+}
+
+export interface AgentRunResponse {
+  id?: string | null;
+  status: string;
+  summary: string;
+  proposals: AgentProposal[];
+}
+
+export interface CliHealthInfo {
+  present: boolean;
+  versionLine?: string | null;
+  statusLine: string;
+}
+
+export interface LocalExecutionResult {
+  ok: boolean;
+  evidence: string;
+  screenshotPath?: string | null;
+  exitCode?: number | null;
+}
+
+export interface AiAttachment {
+  rel: string;
+  path?: string | null;
+  name: string;
+  kind: "text" | "image";
+  size: number;
+  bytes: number;
+  secret: boolean;
+  outside: boolean;
+  truncated: boolean;
+  content?: string | null;
+  dataBase64?: string | null;
+  mime?: string | null;
+  width?: number | null;
+  height?: number | null;
+  meta?: string | null;
+  docType?: string | null;
+  clipboard: boolean;
+}
+
+export type ReadAttachmentOutcome =
+  | { status: "attached"; attachment: AiAttachment }
+  | { status: "needs_confirmation"; gate: string; resolved_path: string; summary: string };
 
 export interface DbColumnInfo {
   name: string;
@@ -343,14 +481,41 @@ let mockGitStatus: GitStatusSummary = {
 let mockBranches: GitBranch[] = [{ name: "main", is_current: true }];
 const mockBreakpoints: DapBreakpoint[] = [];
 let mockAiConfig: CreatingJConfig = {
-  api_base_url: "http://127.0.0.1:8080",
+  provider: "creatingj",
+  api_base_url: "https://api-creatingj.jgnx.com.br",
   web_app_url: "http://localhost:4200",
   access_token: "",
   refresh_token: "",
   user_email: null,
   client_id: "creatingj-jetbrains",
-  max_context_bytes: 65536,
+  model_id: "",
+  max_context_bytes: 32768,
+  assistant_mode: "DEFAULT",
+  routing_preference: "AUTO",
+  consented_keys: [],
+  workspace_projects: {},
 };
+let mockAiProjects: CreatingJProject[] = [
+  { id: "proj-grandoj-idea", name: "GrandoJ-IDEA" },
+];
+const mockAiConversations: Map<string, { title: string; messages: ConversationMessageItem[] }> =
+  new Map([
+    [
+      "preview-conv-1",
+      {
+        title: "Sessão GrandoJ-IDEA",
+        messages: [
+          { role: "user", content: "Como está a arquitetura CreatingJ?" },
+          {
+            role: "assistant",
+            content:
+              "O GrandoJ-IDEA está conectado com modos (Padrão/Edu/Arquiteto), anexos `@` e executor local seguro.",
+          },
+        ],
+      },
+    ],
+  ]);
+let mockAiStreamCancelled = false;
 let mockCommits: GitCommitEntry[] = [
   {
     hash: "0000000000000000000000000000000000000001",
@@ -456,6 +621,18 @@ export const ideClient = {
         directory: true,
         multiple: false,
         title: "Selecionar pasta do projeto — GrandoJ-IDEA",
+      });
+      return typeof selected === "string" ? selected : null;
+    }
+    return null;
+  },
+
+  async pickFileDialog(): Promise<string | null> {
+    if (isTauriRuntime()) {
+      const selected = await openDialog({
+        directory: false,
+        multiple: false,
+        title: "Anexar arquivo à IA — GrandoJ-IDEA",
       });
       return typeof selected === "string" ? selected : null;
     }
@@ -1080,7 +1257,101 @@ export const ideClient = {
     if (isTauriRuntime()) {
       return invoke<CreatingJConfig>("ai_save_config", { config });
     }
-    mockAiConfig = { ...config };
+    const prev = mockAiConfig.api_base_url.trim().replace(/\/+$/, "");
+    const nextUrl = config.api_base_url.trim().replace(/\/+$/, "");
+    const resetSession = prev !== nextUrl;
+    mockAiConfig = {
+      ...config,
+      api_base_url: nextUrl,
+      access_token: resetSession ? "" : config.access_token,
+      refresh_token: resetSession ? "" : config.refresh_token,
+      user_email: resetSession ? null : config.user_email,
+      workspace_projects: resetSession ? {} : config.workspace_projects,
+    };
+    return { ...mockAiConfig };
+  },
+
+  async aiLoginPassword(email: string, password: string): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_login_password", { email, password });
+    }
+    if (!email.trim() || !password) {
+      throw new Error("informe email e senha da conta CreatingJ");
+    }
+    mockAiConfig = {
+      ...mockAiConfig,
+      access_token: "preview-password-jwt-token",
+      refresh_token: "preview-password-refresh-token",
+      user_email: email.trim(),
+    };
+    return { ...mockAiConfig };
+  },
+
+  async aiLogout(): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_logout");
+    }
+    mockAiConfig = {
+      ...mockAiConfig,
+      access_token: "",
+      refresh_token: "",
+      user_email: null,
+    };
+    return { ...mockAiConfig };
+  },
+
+  async aiRegisterConsent(): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_register_consent");
+    }
+    const raw = `v3-agente\n${mockAiConfig.provider}\n${mockAiConfig.api_base_url.trim().replace(/\/+$/, "")}\n${(mockAiConfig.model_id ?? "").trim()}`;
+    let key = raw;
+    if (typeof crypto !== "undefined" && crypto.subtle) {
+      const buf = new TextEncoder().encode(raw);
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      key = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    if (!mockAiConfig.consented_keys.includes(key)) {
+      mockAiConfig = {
+        ...mockAiConfig,
+        consented_keys: [...mockAiConfig.consented_keys, key],
+      };
+    }
+    return { ...mockAiConfig };
+  },
+
+  async aiSetAssistantMode(mode: AssistantMode): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_set_assistant_mode", { mode });
+    }
+    mockAiConfig = { ...mockAiConfig, assistant_mode: mode };
+    return { ...mockAiConfig };
+  },
+
+  async aiSetRoutingPreference(preference: RoutingPreference): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_set_routing_preference", { preference });
+    }
+    mockAiConfig = { ...mockAiConfig, routing_preference: preference };
+    return { ...mockAiConfig };
+  },
+
+  async aiAssociateWorkspaceProject(
+    project: CreatingJProject | null,
+  ): Promise<CreatingJConfig> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJConfig>("ai_associate_workspace_project", { project });
+    }
+    const rootKey = mockRecentWorkspaces[0] ?? "/workspace/GrandoJ-IDEA";
+    const nextProjects = { ...mockAiConfig.workspace_projects };
+    if (project) {
+      nextProjects[rootKey] = project;
+    } else {
+      delete nextProjects[rootKey];
+    }
+    mockAiConfig = { ...mockAiConfig, workspace_projects: nextProjects };
     return { ...mockAiConfig };
   },
 
@@ -1122,42 +1393,300 @@ export const ideClient = {
     };
   },
 
+  async aiUsage(): Promise<UsageResponse> {
+    if (isTauriRuntime()) {
+      return invoke<UsageResponse>("ai_usage");
+    }
+    return {
+      usedTokens: 1420,
+      remainingTokens: 98580,
+      usedRequests: 7,
+      remainingRequests: 493,
+      recentRecords: [{}, {}, {}],
+      summary_line: "cota: tokens usados 1420 · restam 98580 · pedidos usados 7 · restam 493 · registros recentes: 3",
+    };
+  },
+
   async aiListConversations(): Promise<ConversationSummary[]> {
     if (isTauriRuntime()) {
       return invoke<ConversationSummary[]>("ai_list_conversations");
     }
-    return [
-      {
-        id: "preview-conv-1",
-        title: "Sessão GrandoJ-IDEA",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    ];
+    return Array.from(mockAiConversations.entries()).map(([id, conv]) => ({
+      id,
+      title: conv.title,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }));
+  },
+
+  async aiGetConversationHistory(conversationId: string): Promise<ConversationHistoryResponse> {
+    if (isTauriRuntime()) {
+      return invoke<ConversationHistoryResponse>("ai_get_conversation_history", { conversationId });
+    }
+    const found = mockAiConversations.get(conversationId);
+    if (!found) {
+      throw new Error("conversa não encontrada");
+    }
+    return {
+      id: conversationId,
+      title: found.title,
+      messages: found.messages,
+    };
   },
 
   async aiCreateConversation(title: string): Promise<ConversationSummary> {
     if (isTauriRuntime()) {
       return invoke<ConversationSummary>("ai_create_conversation", { title, modelId: null });
     }
+    const id = `preview-${Date.now()}`;
+    mockAiConversations.set(id, { title, messages: [] });
     return {
-      id: `preview-${Date.now()}`,
+      id,
       title,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
   },
 
-  async aiSendMessage(conversationId: string, prompt: string): Promise<AiReplyResult> {
+  async aiListProjects(): Promise<CreatingJProject[]> {
     if (isTauriRuntime()) {
-      return invoke<AiReplyResult>("ai_send_message", { conversationId, prompt });
+      return invoke<CreatingJProject[]>("ai_list_projects");
+    }
+    return [...mockAiProjects];
+  },
+
+  async aiCreateProject(name: string): Promise<CreatingJProject> {
+    if (isTauriRuntime()) {
+      return invoke<CreatingJProject>("ai_create_project", { name });
+    }
+    const created = { id: `proj-${Date.now()}`, name: name.trim() };
+    mockAiProjects = [created, ...mockAiProjects];
+    return created;
+  },
+
+  async aiListenStream(cb: (payload: AiStreamChunkPayload) => void): Promise<UnlistenFn> {
+    if (isTauriRuntime()) {
+      return listen<AiStreamChunkPayload>("ai://stream", (event) => cb(event.payload));
+    }
+    return () => {};
+  },
+
+  async aiSendMessage(
+    conversationId: string,
+    prompt: string,
+    options?: SendMessageOptions,
+  ): Promise<AiReplyResult> {
+    if (isTauriRuntime()) {
+      return invoke<AiReplyResult>("ai_send_message", { conversationId, prompt, options });
+    }
+    mockAiStreamCancelled = false;
+    const mode = options?.assistantMode ?? mockAiConfig.assistant_mode;
+    const routing = options?.routingPreference ?? mockAiConfig.routing_preference;
+    const content = `[Preview CreatingJ · ${mode}/${routing}] Recebido: ${prompt.slice(0, 140)}`;
+    const conv = mockAiConversations.get(conversationId);
+    if (conv) {
+      conv.messages.push({ role: "user", content: prompt });
+      conv.messages.push({ role: "assistant", content });
     }
     return {
-      conversation_id: conversationId,
-      content: `[Preview CreatingJ AI] Recebido: ${prompt.slice(0, 120)}`,
-      generation_id: "preview-gen",
-      total_tokens: 24,
+      conversationId,
+      content,
+      generationId: "preview-gen",
+      promptTokens: 16,
+      completionTokens: 18,
+      totalTokens: 34,
+      modelId: "creatingj-preview",
+      providerId: "creatingj",
     };
+  },
+
+  async aiCancelStream(requestId?: string): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return invoke<boolean>("ai_cancel_stream", { requestId: requestId ?? null });
+    }
+    mockAiStreamCancelled = true;
+    return mockAiStreamCancelled;
+  },
+
+  async aiAgentRun(projectId: string, request: AgentRunRequest): Promise<AgentRunResponse> {
+    if (isTauriRuntime()) {
+      return invoke<AgentRunResponse>("ai_agent_run", { projectId, request });
+    }
+    return {
+      id: `run-${Date.now()}`,
+      status: "PENDING_APPROVAL",
+      summary: `Plano sugerido para ${request.goal.slice(0, 80)}`,
+      proposals: [
+        {
+          id: "prop-1",
+          toolName: "READ_FILE",
+          targetPath: "README.md",
+          command: null,
+          rationale: "Ler visão geral do repositório antes de propor mudanças.",
+          scenario: null,
+          url: null,
+          actionName: null,
+          pattern: null,
+          policyDecision: "LOCAL_CONFIRM",
+          policyReason: "Somente leitura dentro do projeto",
+          policy: "LOCAL_CONFIRM — Somente leitura dentro do projeto",
+          policyLine:
+            "leitura local nesta máquina, dentro do projeto, só com sua confirmação · servidor: LOCAL_CONFIRM — Somente leitura dentro do projeto",
+          approvalStatus: "PENDING",
+          stepIndex: 1,
+          decision: null,
+        },
+        {
+          id: "prop-2",
+          toolName: "RUN_COMMAND",
+          targetPath: null,
+          command: "cargo test --workspace",
+          rationale: "Executar suíte Rust localmente após análise.",
+          scenario: null,
+          url: null,
+          actionName: null,
+          pattern: null,
+          policyDecision: "ALLOWLIST",
+          policyReason: "Comando de teste permitido",
+          policy: "ALLOWLIST — Comando de teste permitido",
+          policyLine:
+            "executa nesta máquina (não no servidor), só comando da lista permitida, workspace confiável + sua confirmação · servidor: ALLOWLIST — Comando de teste permitido",
+          approvalStatus: "PENDING",
+          stepIndex: 2,
+          decision: null,
+        },
+      ],
+    };
+  },
+
+  async aiAgentDecide(
+    projectId: string,
+    runId: string,
+    proposalId: string,
+    approved: boolean,
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("ai_agent_decide", { projectId, runId, proposalId, approved });
+    }
+  },
+
+  async aiAgentCancel(projectId: string, runId: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke<void>("ai_agent_cancel", { projectId, runId });
+    }
+  },
+
+  async aiAgentExecuteLocal(proposal: AgentProposal): Promise<LocalExecutionResult> {
+    if (isTauriRuntime()) {
+      return invoke<LocalExecutionResult>("ai_agent_execute_local", { proposal });
+    }
+    if (!mockWorkspaceTrust) {
+      return {
+        ok: false,
+        evidence:
+          "workspace não confiável: proposta do agente não executa aqui. Aprove a confiança do workspace e tente de novo — nada foi rodado",
+        screenshotPath: null,
+        exitCode: null,
+      };
+    }
+    if (proposal.toolName === "WRITE_FILE") {
+      return {
+        ok: false,
+        evidence:
+          "WRITE_FILE sem conteúdo não é aplicável: o backend propõe o arquivo, mas não manda o texto. Peça o conteúdo no chat e aplique pelo preview.",
+        screenshotPath: null,
+        exitCode: null,
+      };
+    }
+    if (proposal.toolName === "READ_FILE" && proposal.targetPath) {
+      const content = mockFiles.get(proposal.targetPath) ?? "(arquivo vazio)";
+      return {
+        ok: true,
+        evidence: `[evidência local — READ_FILE, executado nesta máquina] ${proposal.targetPath}\n${content.slice(0, 600)}`,
+        screenshotPath: null,
+        exitCode: null,
+      };
+    }
+    return {
+      ok: true,
+      evidence: `[evidência local — ${proposal.toolName}, executado nesta máquina] ${proposal.command ?? proposal.targetPath ?? "ok"}\ncódigo de saída: 0\n(preview local OK)`,
+      screenshotPath: null,
+      exitCode: 0,
+    };
+  },
+
+  async aiCliHealth(): Promise<CliHealthInfo> {
+    if (isTauriRuntime()) {
+      return invoke<CliHealthInfo>("ai_cli_health");
+    }
+    return {
+      present: false,
+      versionLine: null,
+      statusLine:
+        "CLI local creatingj: ausente no PATH (browser/e2e/desktop do agente não executam; nada é baixado)",
+    };
+  },
+
+  async aiReadAttachment(
+    rawPath: string,
+    confirmOutside = false,
+    confirmSecret = false,
+  ): Promise<ReadAttachmentOutcome> {
+    if (isTauriRuntime()) {
+      return invoke<ReadAttachmentOutcome>("ai_read_attachment", {
+        rawPath,
+        confirmOutside,
+        confirmSecret,
+      });
+    }
+    const clean = rawPath.trim().replace(/^\/+/, "");
+    const lower = clean.toLowerCase();
+    const isSecret =
+      lower.includes(".env") ||
+      lower.includes(".git/") ||
+      lower.endsWith(".pem") ||
+      lower.endsWith(".key") ||
+      lower.includes("secret");
+    const rootKey = mockRecentWorkspaces[0] ?? "/workspace/GrandoJ-IDEA";
+    if (isSecret && !confirmSecret) {
+      return {
+        status: "needs_confirmation",
+        gate: "secret",
+        resolved_path: `${rootKey}/${clean}`,
+        summary: `CONFIRMAÇÃO FORTE: ${clean} pode conter segredo (.env, chave, credencial ou .git). Anexar mesmo assim?`,
+      };
+    }
+    const text = mockFiles.get(clean);
+    if (text === undefined) {
+      throw new Error(`arquivo não encontrado: ${clean}`);
+    }
+    return {
+      status: "attached",
+      attachment: {
+        rel: clean,
+        path: `${rootKey}/${clean}`,
+        name: clean.split("/").pop() ?? clean,
+        kind: "text",
+        size: text.length,
+        bytes: text.length,
+        secret: isSecret,
+        outside: false,
+        truncated: false,
+        content: text,
+        meta: null,
+        docType: clean.split(".").pop() ?? null,
+        clipboard: false,
+      },
+    };
+  },
+
+  async aiReadClipboardImage(): Promise<AiAttachment> {
+    if (isTauriRuntime()) {
+      return invoke<AiAttachment>("ai_read_clipboard_image");
+    }
+    throw new Error(
+      "Use Ctrl+V diretamente no compositor para colar um print ou anexe uma imagem por caminho.",
+    );
   },
 
   async dbListTables(dbPath: string): Promise<DbTableInfo[]> {
