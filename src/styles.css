@@ -1945,3 +1945,117 @@ body,
   font-size: 11px;
   line-height: 22px;
 }
+
+/* Find Usages & TODO Scanner (OpenIDEA Islands style) */
+.usages-panel,
+.todo-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.usage-group {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.usage-file-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--bg-elevated);
+  font-size: 11.5px;
+}
+
+.usage-file-name {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.usage-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-selected);
+  color: var(--text);
+}
+
+.usage-hit {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px 4px 16px;
+}
+
+.usage-line-num {
+  min-width: 26px;
+  text-align: right;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--fg-gutter);
+}
+
+.usage-preview {
+  flex: 1;
+  min-width: 0;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usage-hl {
+  background: color-mix(in srgb, var(--status-warn) 34%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.todo-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.todo-hit {
+  gap: 3px;
+}
+
+.todo-hit-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.todo-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+.todo-tag.is-fixme {
+  background: color-mix(in srgb, var(--status-warn) 22%, transparent);
+  color: var(--status-warn);
+}
+
+.todo-tag.is-bug {
+  background: color-mix(in srgb, var(--status-err) 22%, transparent);
+  color: var(--status-err);
+}
+
+.todo-tag.is-hack {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+

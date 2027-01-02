@@ -31,6 +31,22 @@ pub struct SearchMatch {
     pub preview: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageMatch {
+    pub path: String,
+    pub line: usize,
+    pub col: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TodoItem {
+    pub path: String,
+    pub line: usize,
+    pub tag: String,
+    pub text: String,
+}
+
 /// Resolve um caminho relativo garantindo que ele permaneça dentro da raiz do workspace.
 pub fn resolve_workspace_path(root: &Path, relative: &str) -> Result<PathBuf, CoreError> {
     let rel_path = Path::new(relative);
@@ -292,6 +308,184 @@ pub fn search_in_workspace(
     Ok(matches)
 }
 
+fn is_ident_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn find_whole_word_cols(line: &str, symbol: &str) -> Vec<usize> {
+    let mut cols = Vec::new();
+    if symbol.is_empty() {
+        return cols;
+    }
+    for (byte_idx, _) in line.match_indices(symbol) {
+        let prev_ok = line[..byte_idx]
+            .chars()
+            .next_back()
+            .map(|c| !is_ident_char(c))
+            .unwrap_or(true);
+        let after_idx = byte_idx + symbol.len();
+        let next_ok = line[after_idx..]
+            .chars()
+            .next()
+            .map(|c| !is_ident_char(c))
+            .unwrap_or(true);
+        if prev_ok && next_ok {
+            cols.push(line[..byte_idx].chars().count() + 1);
+        }
+    }
+    cols
+}
+
+/// Localiza usos por palavra inteira de um símbolo em todo o workspace respeitando `.gitignore`.
+pub fn find_symbol_usages(
+    root: &Path,
+    symbol: &str,
+    limit: usize,
+) -> Result<Vec<UsageMatch>, CoreError> {
+    let sym = symbol.trim();
+    if sym.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut matches = Vec::new();
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build();
+
+    for result in walker {
+        if matches.len() >= limit {
+            break;
+        }
+        let entry = match result {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            continue;
+        }
+        if entry.metadata().map(|m| m.len() > MAX_READ_BYTES as u64).unwrap_or(true) {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(root) {
+            Ok(p) => p.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        if is_sensitive_env_path(&rel) {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+
+        for (idx, line) in text.lines().enumerate() {
+            for col in find_whole_word_cols(line, sym) {
+                matches.push(UsageMatch {
+                    path: rel.clone(),
+                    line: idx + 1,
+                    col,
+                    preview: line.trim().chars().take(180).collect(),
+                });
+                if matches.len() >= limit {
+                    return Ok(matches);
+                }
+            }
+        }
+    }
+
+    Ok(matches)
+}
+
+/// Varre comentários e marcações `TODO`, `FIXME`, `HACK` e `BUG` no workspace.
+pub fn scan_todos(root: &Path, limit: usize) -> Result<Vec<TodoItem>, CoreError> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    const TAGS: [&str; 4] = ["TODO", "FIXME", "HACK", "BUG"];
+
+    let mut items = Vec::new();
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build();
+
+    for result in walker {
+        if items.len() >= limit {
+            break;
+        }
+        let entry = match result {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            continue;
+        }
+        if entry.metadata().map(|m| m.len() > MAX_READ_BYTES as u64).unwrap_or(true) {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(root) {
+            Ok(p) => p.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        if is_sensitive_env_path(&rel) {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            let has_comment_marker = trimmed.contains("//")
+                || trimmed.contains('#')
+                || trimmed.contains("/*")
+                || trimmed.starts_with('*')
+                || trimmed.contains("--")
+                || trimmed.contains("<!--");
+
+            for tag in TAGS {
+                if let Some(pos) = find_whole_word_cols(line, tag).into_iter().next() {
+                    let byte_pos = line
+                        .char_indices()
+                        .nth(pos.saturating_sub(1))
+                        .map(|(b, _)| b)
+                        .unwrap_or(0);
+                    let rest = &line[byte_pos + tag.len()..];
+                    let explicit_marker = rest.starts_with(':') || rest.starts_with('(');
+                    if !has_comment_marker && !explicit_marker {
+                        continue;
+                    }
+                    let cleaned = rest
+                        .trim_start_matches(':')
+                        .trim()
+                        .trim_end_matches("*/")
+                        .trim_end_matches("-->")
+                        .trim();
+                    items.push(TodoItem {
+                        path: rel.clone(),
+                        line: idx + 1,
+                        tag: tag.to_string(),
+                        text: if cleaned.is_empty() {
+                            trimmed.chars().take(160).collect()
+                        } else {
+                            cleaned.chars().take(160).collect()
+                        },
+                    });
+                    break;
+                }
+            }
+
+            if items.len() >= limit {
+                return Ok(items);
+            }
+        }
+    }
+
+    Ok(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +556,46 @@ mod tests {
 
         delete_path(&dir, "src/nested/new.rs").expect("delete file");
         assert!(!dir.join("src/nested/new.rs").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_whole_word_symbol_usages_and_skips_substrings() {
+        let dir = make_temp_dir("usages");
+        write_file(
+            &dir,
+            "src/inv.rs",
+            "pub fn take() {}\nfn intake() {}\nfn main() { take(); }\n",
+        )
+        .expect("write");
+        write_file(&dir, ".env", "take=secret\n").expect("env");
+
+        let usages = find_symbol_usages(&dir, "take", 20).expect("find usages");
+        assert_eq!(usages.len(), 2);
+        assert_eq!(usages[0].line, 1);
+        assert_eq!(usages[1].line, 3);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scans_todo_and_fixme_comments_and_skips_env() {
+        let dir = make_temp_dir("todos");
+        write_file(
+            &dir,
+            "src/main.rs",
+            "// TODO: conectar lsp\n/* FIXME: validar erro */\nlet x = 1;\n",
+        )
+        .expect("write");
+        write_file(&dir, ".env", "# TODO: secret\n").expect("env");
+
+        let todos = scan_todos(&dir, 20).expect("scan todos");
+        assert_eq!(todos.len(), 2);
+        assert_eq!(todos[0].tag, "TODO");
+        assert_eq!(todos[0].text, "conectar lsp");
+        assert_eq!(todos[1].tag, "FIXME");
+        assert_eq!(todos[1].text, "validar erro");
 
         let _ = fs::remove_dir_all(&dir);
     }

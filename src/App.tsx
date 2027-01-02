@@ -8,12 +8,14 @@ import {
   FolderTree,
   GitBranch,
   Globe,
+  ListTodo,
   Maximize2,
   Minimize2,
   Moon,
   Play,
   Save,
   Search,
+  SearchCode,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -33,6 +35,8 @@ import {
   type IdeSettings,
   type IdeTheme,
   type SearchMatch,
+  type TodoItem,
+  type UsageMatch,
   type WorkspaceInfo,
 } from "./bridge/ideClient";
 import { AiPanel } from "./components/AiPanel";
@@ -40,11 +44,13 @@ import { CodeEditor } from "./components/CodeEditor";
 import { DbPanel } from "./components/DbPanel";
 import { DebugPanel } from "./components/DebugPanel";
 import { FileTree } from "./components/FileTree";
+import { FindUsagesPanel } from "./components/FindUsagesPanel";
 import { GitPanel } from "./components/GitPanel";
 import { HttpClientPanel } from "./components/HttpClientPanel";
 import { LspPanel } from "./components/LspPanel";
 import { SettingsModal } from "./components/SettingsModal";
 import { TerminalDock } from "./components/TerminalPanel";
+import { TodoPanel } from "./components/TodoPanel";
 import {
   filterQuickActions,
   isLineJumpQuery,
@@ -60,7 +66,7 @@ interface OpenTab {
   savedContent: string;
 }
 
-type LeftPanel = "project" | "search" | "git" | "debug";
+type LeftPanel = "project" | "search" | "git" | "usages" | "todo" | "debug";
 type RightPanel = "ai" | "lsp" | "http" | "db";
 
 export function App() {
@@ -103,6 +109,11 @@ export function App() {
   const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
+  const [usageSymbol, setUsageSymbol] = useState("");
+  const [usageMatches, setUsageMatches] = useState<UsageMatch[]>([]);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [todoItems, setTodoItems] = useState<TodoItem[]>([]);
+  const [todoLoading, setTodoLoading] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteSelectedIndex, setPaletteSelectedIndex] = useState(0);
@@ -688,6 +699,41 @@ export function App() {
     setSearchResults(matches);
   };
 
+  const runFindUsages = useCallback(async (symbol: string) => {
+    const clean = symbol.trim();
+    setZenMode(false);
+    setLeftPanel("usages");
+    setSidebarOpen(true);
+    setUsageSymbol(clean);
+    if (!clean) {
+      setUsageMatches([]);
+      return;
+    }
+    setUsageLoading(true);
+    try {
+      const hits = await ideClient.findUsages(clean);
+      setUsageMatches(hits);
+      setStatusMessage(`Find Usages '${clean}': ${hits.length} ocorrência(s)`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
+  const refreshTodos = useCallback(async () => {
+    setTodoLoading(true);
+    try {
+      const list = await ideClient.scanTodos();
+      setTodoItems(list);
+      setStatusMessage(`TODO / FIXME: ${list.length} item(ns) no workspace`);
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTodoLoading(false);
+    }
+  }, []);
+
   const switchWorkspace = useCallback(async (targetPath: string) => {
     try {
       const ws = await ideClient.openWorkspaceDir(targetPath);
@@ -768,6 +814,28 @@ export function App() {
             const other = tabs.find((t) => t.path !== activePath) ?? activeTab;
             if (other) setSplitPath(other.path);
           }
+        },
+      },
+      {
+        id: "open-usages",
+        label: "Abrir Find Usages",
+        shortcut: "Alt+F7",
+        keywords: "find usages references symbol",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("usages");
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: "open-todo",
+        label: "Abrir TODO / FIXME Scanner",
+        keywords: "todo fixme hack bug comments",
+        run: () => {
+          setZenMode(false);
+          setLeftPanel("todo");
+          setSidebarOpen(true);
+          void refreshTodos();
         },
       },
       {
@@ -884,6 +952,7 @@ export function App() {
     closedTabPaths,
     discoveredTasks,
     openFile,
+    refreshTodos,
     runPrimaryTask,
     saveActiveFile,
     selectTheme,
@@ -1140,6 +1209,27 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "usages" ? "is-active" : ""}`}
+              onClick={() => toggleSidePanel("usages")}
+              title="Find Usages (Alt+F7)"
+            >
+              <SearchCode size={16} />
+              <span className="rail-label">Usos</span>
+            </button>
+            <button
+              type="button"
+              className={`rail-btn ${sidebarOpen && leftPanel === "todo" ? "is-active" : ""}`}
+              onClick={() => {
+                toggleSidePanel("todo");
+                void refreshTodos();
+              }}
+              title="TODO / FIXME Scanner"
+            >
+              <ListTodo size={16} />
+              <span className="rail-label">TODO</span>
+            </button>
+            <button
+              type="button"
               className={`rail-btn ${sidebarOpen && leftPanel === "debug" ? "is-active" : ""}`}
               onClick={() => toggleSidePanel("debug")}
               title="Depurador (DAP)"
@@ -1213,6 +1303,25 @@ export function App() {
                   onOpenFile={(p) => openFile(p)}
                   onBranchChange={setBranch}
                   onStatusMessage={setStatusMessage}
+                />
+              )}
+
+              {leftPanel === "usages" && (
+                <FindUsagesPanel
+                  symbolQuery={usageSymbol}
+                  usages={usageMatches}
+                  loading={usageLoading}
+                  onSearchSymbol={(sym) => void runFindUsages(sym)}
+                  onOpenLocation={(p, l) => void openFile(p, l)}
+                />
+              )}
+
+              {leftPanel === "todo" && (
+                <TodoPanel
+                  items={todoItems}
+                  loading={todoLoading}
+                  onRefresh={() => void refreshTodos()}
+                  onOpenLocation={(p, l) => void openFile(p, l)}
                 />
               )}
 
@@ -1371,6 +1480,7 @@ export function App() {
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onGotoDefinition={(targetPath, line) => void openFile(targetPath, line)}
                     onToggleBreakpoint={(line) => void toggleBreakpointAtLine(activeTab.path, line)}
+                    onFindUsages={(sym) => void runFindUsages(sym)}
                   />
                 </div>
                 {splitTab ? (
@@ -1419,6 +1529,7 @@ export function App() {
                       onSave={saveActiveFile}
                       onCursorChange={() => {}}
                       onToggleBreakpoint={(line) => void toggleBreakpointAtLine(splitTab.path, line)}
+                      onFindUsages={(sym) => void runFindUsages(sym)}
                     />
                   </div>
                 ) : null}

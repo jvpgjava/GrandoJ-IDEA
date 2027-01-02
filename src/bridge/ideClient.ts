@@ -47,6 +47,20 @@ export interface SearchMatch {
   preview: string;
 }
 
+export interface UsageMatch {
+  path: string;
+  line: number;
+  col: number;
+  preview: string;
+}
+
+export interface TodoItem {
+  path: string;
+  line: number;
+  tag: string;
+  text: string;
+}
+
 export interface GitChange {
   path: string;
   status_code: string;
@@ -536,6 +550,62 @@ export const ideClient = {
       for (let i = 0; i < lines.length; i++) {
         if (lines[i].toLowerCase().includes(q)) {
           results.push({ path, line: i + 1, preview: lines[i].trim() });
+          if (results.length >= limit) return results;
+        }
+      }
+    }
+    return results;
+  },
+
+  async findUsages(symbol: string, limit = 150): Promise<UsageMatch[]> {
+    const sym = symbol.trim();
+    if (!sym) return [];
+    if (isTauriRuntime()) {
+      return invoke<UsageMatch[]>("find_symbol_usages", { symbol: sym, limit });
+    }
+    const escaped = sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRegex = new RegExp(`\\b${escaped}\\b`, "g");
+    const results: UsageMatch[] = [];
+    for (const [path, content] of mockFiles.entries()) {
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        wordRegex.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = wordRegex.exec(lines[i])) !== null) {
+          results.push({
+            path,
+            line: i + 1,
+            col: match.index + 1,
+            preview: lines[i].trim(),
+          });
+          if (results.length >= limit) return results;
+        }
+      }
+    }
+    return results;
+  },
+
+  async scanTodos(limit = 200): Promise<TodoItem[]> {
+    if (isTauriRuntime()) {
+      return invoke<TodoItem[]>("scan_workspace_todos", { limit });
+    }
+    const tagRegex = /\b(TODO|FIXME|HACK|BUG)\b[:\s]*(.*)$/;
+    const results: TodoItem[] = [];
+    for (const [path, content] of mockFiles.entries()) {
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line.includes("//") && !line.includes("#") && !line.includes("/*") && !line.includes(":")) {
+          continue;
+        }
+        const m = tagRegex.exec(line);
+        if (m) {
+          results.push({
+            path,
+            line: i + 1,
+            tag: m[1],
+            text: m[2].trim() || line.trim(),
+          });
           if (results.length >= limit) return results;
         }
       }
