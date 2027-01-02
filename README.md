@@ -59,6 +59,7 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 - [x] **Etapa 10 — Produtividade & Ergonomia Islands (`src/` + `grandoj-core`)**: barra lateral redimensionável e recolhível (`Ctrl+B` / `Alt+1`), `Shift+Shift` (Search Everywhere), `Ctrl+G` / `:linha`, busca/substituição (`Ctrl+F` / `Ctrl+H`), code folding, reabertura de aba (`Ctrl+Shift+T`), seletor Run/Debug na toolbar e switcher de **Projetos Recentes**.
 - [x] **Etapa 11 — Paridade OpenIDEA (`v0.1.0`)**: 5 temas completos (Islands Dark/Light, High Contrast, Solarized Dark/Light), calha compacta com breakpoints inline + VCS Diff Gutter, Code Vision (`X usos`), Hover LSP inline, Find Usages (`Alt+F7`), TODO scanner, Problemas (`Alt+6`), Structure (`Alt+7`), Rename Symbol (`Shift+F6`), Bookmarks (`F11` / `Shift+F11`), guias de indentação, Sticky Scroll e auto-refresh leve do workspace.
 - [x] **Etapa 12 — Paridade CreatingJ AI com GrandoJ-TUI**: URL padrão `https://api-creatingj.jgnx.com.br`, login por Email+Senha + Logout + PKCE, consentimento explícito v3, modos (`Padrão`/`Edu`/`Arquiteto`), roteamento (`Auto`/`Rápido`/`Qualidade`/`Privado`), cota `/usage/me`, projetos associados (`projectId` RAG), seletor `@`, anexos de texto/documentos/prints (`Ctrl+V`) com proteção forte de segredos, comandos `/`, streaming SSE em tempo real com cancelamento, preview de edição por hunk (`Aceitar`/`Rejeitar hunk`) e agente com executor local seguro e evidências.
+- [x] **Etapa 13 — Paridade Visual & Editor OpenIDEA**: ícones SVG coloridos por tipo de arquivo (árvore, abas, breadcrumbs e Search Everywhere), avatar gradiente do workspace, ilhas unificadas com breadcrumbs e símbolo ativo clicável, **Inlay Hints** inline (`textDocument/inlayHint` LSP + heurística local), gutter clicável **`▷`** para rodar testes/entrypoints, **Quick Fixes & Intenções (`Alt+Enter` + lâmpada)** integrados ao LSP e à CreatingJ AI, **Fold Preview** no hover, **Comparador Diff Visual lado a lado**, **Histórico do Clipboard (`Ctrl+Shift+V`)** e expansão para **30+ linguagens** / **21 servidores LSP** detectados no `PATH`.
 
 ---
 
@@ -68,6 +69,8 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | --- | --- |
 | `Shift+Shift` / `Ctrl+K` | Search Everywhere, arquivos, `@símbolo`, ações rápidas (`↑`/`↓` + `Enter`) e `:linha` |
 | `Ctrl+Shift+O` | Ir para símbolo (`@símbolo`) no arquivo ativo |
+| `Alt+Enter` | Quick Fixes, Intenções locais, Code Actions LSP e ajuda contextual da CreatingJ AI |
+| `Ctrl+Shift+V` | Abrir Histórico do Clipboard com busca e pré-visualização |
 | `Ctrl+G` | Ir para linha no arquivo ativo |
 | `Ctrl+F` / `Ctrl+H` | Buscar e substituir no editor |
 | `Ctrl+Shift+F` | Busca global no workspace |
@@ -83,7 +86,7 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | `Alt+6` | Abrir dock de Problemas (erros e avisos nos arquivos abertos) |
 | `Alt+7` | Abrir painel Structure (símbolos e funções do arquivo ativo) |
 | `Alt+F12` | Alternar dock do Terminal PTY, Tarefas e Test Runner |
-| `Ctrl+,` | Abrir Configurações (Tema, Keymap Vim/IntelliJ, Modo Lite) |
+| `Ctrl+,` | Abrir Configurações (Tema, Inlay Hints, Keymap Vim/IntelliJ, Modo Lite) |
 
 ---
 

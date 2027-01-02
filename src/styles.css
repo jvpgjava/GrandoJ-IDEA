@@ -2579,6 +2579,11 @@ body,
   transform: translateY(-1px);
 }
 
+.ide-shell.theme-light .cm-lightbulb-btn,
+.ide-shell.theme-solarized-light .cm-lightbulb-btn {
+  color: #8a5a00;
+}
+
 .cm-intentions-popup {
   position: absolute;
   top: 56px;
