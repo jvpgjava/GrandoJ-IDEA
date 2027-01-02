@@ -144,12 +144,10 @@ pub fn redact_secrets(input: &str, max_bytes: usize) -> String {
             || lower.contains("token")
             || lower.contains("password")
             || lower.contains("api_key"))
-            && line.contains('=')
+            && let Some((left, _)) = line.split_once('=')
         {
-            if let Some((left, _)) = line.split_once('=') {
-                out.push(format!("{left}=[REDACTED]"));
-                continue;
-            }
+            out.push(format!("{left}=[REDACTED]"));
+            continue;
         }
         out.push(line.to_string());
     }
@@ -361,14 +359,14 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(val) = u8::from_str_radix(hex, 16) {
-                    out.push(val);
-                    i += 3;
-                    continue;
-                }
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
         } else if bytes[i] == b'+' {
             out.push(b' ');
             i += 1;
@@ -384,10 +382,10 @@ pub fn parse_query_params(query: &str) -> HashMap<String, String> {
     let clean = query.strip_prefix('?').unwrap_or(query);
     let mut map = HashMap::new();
     for pair in clean.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if !k.is_empty() {
-                map.insert(percent_decode(k), percent_decode(v));
-            }
+        if let Some((k, v)) = pair.split_once('=')
+            && !k.is_empty()
+        {
+            map.insert(percent_decode(k), percent_decode(v));
         }
     }
     map

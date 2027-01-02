@@ -64,7 +64,7 @@ impl Default for AppState {
     }
 }
 
-fn ensure_trusted(state: &State<'_, AppState>, root: &PathBuf) -> Result<(), String> {
+fn ensure_trusted(state: &State<'_, AppState>, root: &std::path::Path) -> Result<(), String> {
     let store = state.trust_store.lock().map_err(|e| e.to_string())?;
     if !store.is_trusted(root) {
         return Err(CoreError::UntrustedWorkspace.to_string());
