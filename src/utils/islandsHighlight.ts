@@ -210,6 +210,9 @@ export function createIslandsEditorTheme(isDark: boolean, fontSize: number) {
         caretColor: "var(--text)",
         paddingBottom: "88px",
       },
+      ".cm-line": {
+        padding: "0 12px 0 8px",
+      },
       ".cm-cursor, .cm-dropCursor": {
         borderLeft: "2px solid var(--text)",
       },
@@ -221,12 +224,13 @@ export function createIslandsEditorTheme(isDark: boolean, fontSize: number) {
         backgroundColor: "var(--bg-island)",
         color: "var(--fg-gutter)",
         borderRight: "1px solid var(--border-subtle)",
-        paddingRight: "4px",
+        paddingRight: "2px",
       },
       ".cm-lineNumbers .cm-gutterElement": {
-        minWidth: "28px",
-        padding: "0 6px 0 4px",
+        minWidth: "24px",
+        padding: "0 4px 0 8px",
         textAlign: "right",
+        fontVariantNumeric: "tabular-nums",
       },
       ".cm-activeLineGutter": {
         backgroundColor: "var(--bg-current-line)",
