@@ -166,6 +166,7 @@ export function CodeEditor({
         "&": {
           height: "100%",
           fontSize: `${fontSize}px`,
+          lineHeight: "22px",
           fontFamily: "'JetBrains Mono', Consolas, monospace",
           backgroundColor: "var(--bg-island)",
           color: "var(--fg-editor)",
