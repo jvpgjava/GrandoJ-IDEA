@@ -253,6 +253,12 @@ fn rename_workspace_symbol(
 }
 
 #[tauri::command]
+fn get_workspace_stamp(state: State<'_, AppState>) -> Result<String, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::compute_workspace_stamp(&root).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn git_status(state: State<'_, AppState>) -> Result<GitStatusSummary, String> {
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_git::get_status(&root).map_err(|e| e.to_string())
@@ -765,6 +771,7 @@ pub fn run() {
             find_symbol_usages,
             scan_workspace_todos,
             rename_workspace_symbol,
+            get_workspace_stamp,
             git_status,
             git_diff,
             git_file_line_markers,

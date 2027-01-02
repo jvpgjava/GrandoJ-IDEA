@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { autocompletion, closeBrackets, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
@@ -29,6 +29,7 @@ import {
 import { vim } from "@replit/codemirror-vim";
 import {
   ideClient,
+  type DocumentSymbolItem,
   type GitLineMarker,
   type IdeTheme,
   type KeymapProfile,
@@ -45,6 +46,7 @@ import {
   isDarkTheme,
 } from "../utils/islandsHighlight";
 import { getLanguageExtension } from "../utils/languages";
+import { findStickySymbolForLine } from "../utils/stickyScroll";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
 const setBookmarksEffect = StateEffect.define<number[]>();
@@ -324,6 +326,8 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const outlineRef = useRef<DocumentSymbolItem[]>([]);
+  const [stickySymbol, setStickySymbol] = useState<DocumentSymbolItem | null>(null);
   const callbacksRef = useRef({
     onChange,
     onSave,
@@ -621,7 +625,23 @@ export function CodeEditor({
     const view = new EditorView({ state, parent });
     viewRef.current = view;
 
+    const updateSticky = () => {
+      if (skipHeavyHighlight || view.scrollDOM.scrollTop <= 4) {
+        setStickySymbol((prev) => (prev ? null : prev));
+        return;
+      }
+      const topBlock = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+      const topLine = view.state.doc.lineAt(topBlock.from).number;
+      const next = findStickySymbolForLine(outlineRef.current, topLine);
+      setStickySymbol((prev) =>
+        prev?.name === next?.name && prev?.line === next?.line ? prev : next,
+      );
+    };
+    view.scrollDOM.addEventListener("scroll", updateSticky, { passive: true });
+    updateSticky();
+
     return () => {
+      view.scrollDOM.removeEventListener("scroll", updateSticky);
       view.destroy();
       viewRef.current = null;
     };
@@ -666,6 +686,8 @@ export function CodeEditor({
     const view = viewRef.current;
     if (!view) return;
     if (skipHeavyHighlight) {
+      outlineRef.current = [];
+      setStickySymbol(null);
       view.dispatch({ effects: setCodeVisionEffect.of([]) });
       return;
     }
@@ -673,9 +695,12 @@ export function CodeEditor({
     const timer = window.setTimeout(() => {
       void ideClient
         .getDocumentOutline(path, value)
-        .then((outline) =>
-          buildCodeVisionItems(value, outline, (sym, lim) => ideClient.findUsages(sym, lim)),
-        )
+        .then((outline) => {
+          if (!cancelled) {
+            outlineRef.current = outline;
+          }
+          return buildCodeVisionItems(value, outline, (sym, lim) => ideClient.findUsages(sym, lim));
+        })
         .then((items) => {
           if (cancelled || !viewRef.current) return;
           viewRef.current.dispatch({
@@ -702,5 +727,30 @@ export function CodeEditor({
     view.focus();
   }, [jumpToLine]);
 
-  return <div ref={containerRef} className="editor-host" />;
+  return (
+    <div ref={containerRef} className="editor-host">
+      {!skipHeavyHighlight && stickySymbol ? (
+        <button
+          type="button"
+          className="cm-sticky-scroll"
+          onClick={() => {
+            const view = viewRef.current;
+            if (!view) return;
+            const ln = Math.max(1, Math.min(stickySymbol.line, view.state.doc.lines));
+            const info = view.state.doc.line(ln);
+            view.dispatch({
+              selection: { anchor: info.from },
+              effects: EditorView.scrollIntoView(info.from, { y: "start" }),
+            });
+            view.focus();
+          }}
+          title={`Ir para ${stickySymbol.kind} ${stickySymbol.name}:${stickySymbol.line}`}
+        >
+          <span className="lsp-kind">{stickySymbol.kind}</span>
+          <span>{stickySymbol.name}</span>
+          <span className="lsp-line">:{stickySymbol.line}</span>
+        </button>
+      ) : null}
+    </div>
+  );
 }
