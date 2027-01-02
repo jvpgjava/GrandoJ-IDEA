@@ -1,10 +1,10 @@
 import {
   Braces,
   Bug,
+  ChevronDown,
   Columns2,
   Command,
   Database,
-  FolderOpen,
   FolderTree,
   GitBranch,
   Globe,
@@ -846,8 +846,6 @@ export function App() {
     <div className={`ide-shell ${themeClass}`}>
       <header className="top-toolbar">
         <div className="brand-group">
-          <span className="brand-badge">GJ</span>
-          <strong>GrandoJ-IDEA</strong>
           <button
             type="button"
             className="workspace-pill workspace-btn"
@@ -856,10 +854,11 @@ export function App() {
               void ideClient.listRecentWorkspaces().then(setRecentWorkspaces).catch(() => {});
               setWorkspaceModalOpen(true);
             }}
-            title="Abrir outra pasta / workspace"
+            title="GrandoJ-IDEA — Abrir outra pasta / workspace"
           >
-            <FolderOpen size={13} />
-            {workspace?.name ?? "carregando..."}
+            <span className="brand-badge">GJ</span>
+            <span>{workspace?.name ?? "GrandoJ-IDEA"}</span>
+            <ChevronDown size={13} />
           </button>
           <button
             type="button"
@@ -871,7 +870,8 @@ export function App() {
             title="Abrir painel Git Integrado"
           >
             <GitBranch size={13} />
-            {branch}
+            <span>{branch}</span>
+            <ChevronDown size={13} />
           </button>
           <button
             type="button"
@@ -989,7 +989,8 @@ export function App() {
               onClick={() => toggleSidePanel("project")}
               title="Projeto (Alt+1)"
             >
-              <FolderTree size={18} />
+              <FolderTree size={16} />
+              <span className="rail-label">Projeto</span>
             </button>
             <button
               type="button"
@@ -997,7 +998,8 @@ export function App() {
               onClick={() => toggleSidePanel("search")}
               title="Buscar (Ctrl+Shift+F)"
             >
-              <Search size={18} />
+              <Search size={16} />
+              <span className="rail-label">Buscar</span>
             </button>
             <button
               type="button"
@@ -1005,7 +1007,8 @@ export function App() {
               onClick={() => toggleSidePanel("git")}
               title="Git Integrado"
             >
-              <GitBranch size={18} />
+              <GitBranch size={16} />
+              <span className="rail-label">Git</span>
             </button>
             <button
               type="button"
@@ -1013,7 +1016,8 @@ export function App() {
               onClick={() => toggleSidePanel("lsp")}
               title="Estrutura & LSP"
             >
-              <Braces size={18} />
+              <Braces size={16} />
+              <span className="rail-label">LSP</span>
             </button>
             <button
               type="button"
@@ -1021,7 +1025,8 @@ export function App() {
               onClick={() => toggleSidePanel("http")}
               title="Cliente HTTP"
             >
-              <Globe size={18} />
+              <Globe size={16} />
+              <span className="rail-label">HTTP</span>
             </button>
             <button
               type="button"
@@ -1029,7 +1034,8 @@ export function App() {
               onClick={() => toggleSidePanel("db")}
               title="Banco SQLite"
             >
-              <Database size={18} />
+              <Database size={16} />
+              <span className="rail-label">SQLite</span>
             </button>
             <button
               type="button"
@@ -1037,15 +1043,18 @@ export function App() {
               onClick={() => toggleSidePanel("debug")}
               title="Depurador (DAP)"
             >
-              <Bug size={18} />
+              <Bug size={16} />
+              <span className="rail-label">Debug</span>
             </button>
+            <div className="rail-separator" role="separator" />
             <button
               type="button"
               className={`rail-btn ${terminalOpen ? "is-active" : ""}`}
               onClick={() => setTerminalOpen((prev) => !prev)}
               title="Terminal e Tarefas (Alt+F12)"
             >
-              <Terminal size={18} />
+              <Terminal size={16} />
+              <span className="rail-label">Terminal</span>
             </button>
             <button
               type="button"
@@ -1053,7 +1062,8 @@ export function App() {
               onClick={() => toggleSidePanel("ai")}
               title="CreatingJ AI"
             >
-              <Sparkles size={18} />
+              <Sparkles size={16} />
+              <span className="rail-label">AI</span>
             </button>
           </aside>
         ) : null}
@@ -1364,8 +1374,66 @@ export function App() {
             </>
           ) : (
             <div className="empty-editor">
-              <h2>GrandoJ-IDEA</h2>
-              <p>Pressione Ctrl+K para abrir qualquer arquivo ou Ctrl+Shift+F para buscar texto.</p>
+              <dl className="empty-hints">
+                <div className="empty-hint-row">
+                  <dt>
+                    <button
+                      type="button"
+                      className="empty-hint-btn"
+                      onClick={() => {
+                        setPaletteQuery("");
+                        setPaletteOpen(true);
+                      }}
+                    >
+                      Search Everywhere
+                    </button>
+                  </dt>
+                  <dd className="empty-hint-keys">Double ⇧ / Ctrl+K</dd>
+                </div>
+                <div className="empty-hint-row">
+                  <dt>
+                    <button
+                      type="button"
+                      className="empty-hint-btn"
+                      onClick={() => toggleSidePanel("project")}
+                    >
+                      Projeto
+                    </button>
+                  </dt>
+                  <dd className="empty-hint-keys">Alt+1</dd>
+                </div>
+                <div className="empty-hint-row">
+                  <dt>
+                    <button
+                      type="button"
+                      className="empty-hint-btn"
+                      onClick={() => {
+                        setZenMode(false);
+                        setLeftPanel("search");
+                        setSidebarOpen(true);
+                      }}
+                    >
+                      Buscar no Workspace
+                    </button>
+                  </dt>
+                  <dd className="empty-hint-keys">Ctrl+Shift+F</dd>
+                </div>
+                <div className="empty-hint-row">
+                  <dt>
+                    <button
+                      type="button"
+                      className="empty-hint-btn"
+                      onClick={() => {
+                        setZenMode(false);
+                        setTerminalOpen((prev) => !prev);
+                      }}
+                    >
+                      Terminal e Tarefas
+                    </button>
+                  </dt>
+                  <dd className="empty-hint-keys">Alt+F12</dd>
+                </div>
+              </dl>
             </div>
           )}
 

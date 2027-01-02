@@ -23,20 +23,27 @@ body,
   overflow: hidden;
 }
 
-/* OpenIDEA / JetBrains Islands Dark */
+/* OpenIDEA / JetBrains Islands Dark (tokens.css exact surfaces) */
 .ide-shell.theme-dark {
-  --bg-frame: #191a1c;
-  --bg-island: #212326;
-  --bg-elevated: #26282c;
-  --bg-hover: #2e2f30;
+  --bg-frame: #26282c;
+  --bg-island: #191a1c;
+  --bg-elevated: #212326;
+  --bg-popup: #26282c;
+  --bg-hover: rgba(255, 255, 255, 0.09);
+  --bg-stripe-hover: rgba(255, 255, 255, 0.09);
+  --bg-stripe-selected: rgba(255, 255, 255, 0.16);
   --bg-selected: #2a4371;
   --bg-selected-strong: #2e4d89;
-  --bg-tab-active: #2a3346;
+  --bg-tab-active: #233558;
+  --border-tab-active: #2e4d89;
   --bg-current-line: #1f2024;
+  --bg-editor-selection: #214283;
+  --bg-matched-brace: #43454a;
+  --bg-identifier-under-caret: #373b39;
   --bg-input: #191a1c;
   --border: #26282c;
   --border-island: transparent;
-  --border-subtle: #2b2d30;
+  --border-subtle: #26282c;
   --border-strong: #40434a;
   --text: #dfe1e5;
   --text-secondary: #9fa2a8;
@@ -50,18 +57,26 @@ body,
   --status-ok: #6db083;
   --status-warn: #d59637;
   --status-err: #f57e84;
+  color-scheme: dark;
 }
 
-/* OpenIDEA / JetBrains Islands Light */
+/* OpenIDEA / JetBrains Islands Light (tokens.css exact surfaces) */
 .ide-shell.theme-light {
   --bg-frame: #e9eaee;
   --bg-island: #ffffff;
   --bg-elevated: #f7f8f9;
-  --bg-hover: #dfe1e5;
+  --bg-popup: #ffffff;
+  --bg-hover: #ededed;
+  --bg-stripe-hover: rgba(0, 0, 0, 0.06);
+  --bg-stripe-selected: rgba(0, 0, 0, 0.11);
   --bg-selected: #d0dffe;
-  --bg-selected-strong: #c2d6ff;
+  --bg-selected-strong: #bdd3ff;
   --bg-tab-active: #e3ebfe;
+  --border-tab-active: #3871e1;
   --bg-current-line: #f5f8fe;
+  --bg-editor-selection: #d0dffe;
+  --bg-matched-brace: #dbe4f6;
+  --bg-identifier-under-caret: #edf5fc;
   --bg-input: #ffffff;
   --border: #e9eaee;
   --border-island: transparent;
@@ -71,7 +86,7 @@ body,
   --text-secondary: #5f6269;
   --text-muted: #6c707e;
   --fg-editor: #000000;
-  --fg-gutter: #9fa2a8;
+  --fg-gutter: #aeb3c2;
   --fg-line-current: #1d1f24;
   --accent: #3871e1;
   --accent-fg: #ffffff;
@@ -79,13 +94,16 @@ body,
   --status-ok: #338555;
   --status-warn: #a56906;
   --status-err: #c54e58;
+  color-scheme: light;
 }
 
 .ide-shell {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--bg-frame);
+  background:
+    radial-gradient(520px 260px at 0 0, color-mix(in srgb, var(--accent) 14%, transparent), transparent),
+    var(--bg-frame);
   color: var(--text);
 }
 
@@ -95,8 +113,8 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px;
-  background: var(--bg-frame);
+  padding: 2px 10px 0 10px;
+  background: transparent;
 }
 
 .brand-group,
@@ -110,12 +128,13 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-toolbar);
-  background: var(--accent);
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-control);
+  background: linear-gradient(135deg, #3574f0, #7a64f0);
   color: var(--accent-fg);
-  font-weight: 700;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 600;
   font-size: 11px;
   letter-spacing: -0.02em;
 }
@@ -123,7 +142,7 @@ body,
 .workspace-pill,
 .branch-pill,
 .trust-pill {
-  height: 28px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -131,7 +150,7 @@ body,
   border-radius: var(--radius-toolbar);
   border: 1px solid transparent;
   background: transparent;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text);
   transition: background var(--dur-fast) var(--ease);
@@ -188,7 +207,7 @@ body,
 
 .toolbar-btn.is-run {
   color: var(--status-ok);
-  border-color: color-mix(in srgb, var(--status-ok) 35%, transparent);
+  border-color: transparent;
 }
 
 .toolbar-btn.is-run:hover:not(:disabled) {
@@ -214,26 +233,36 @@ body,
   min-height: 0;
   display: flex;
   gap: 6px;
-  padding: 0 6px;
+  padding: 3px 6px 0 3px;
 }
 
-/* Left Tool Window Stripe */
+/* Left Tool Window Stripe (OpenIDEA ProjectWindowRail style) */
 .tool-rail {
-  width: 34px;
-  background: var(--bg-frame);
+  width: 56px;
+  flex-shrink: 0;
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 2px;
+  padding: 2px 2px 6px;
   gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.tool-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .rail-btn {
-  width: 30px;
-  height: 30px;
+  width: 52px;
+  min-height: 44px;
+  padding: 5px 2px 4px;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   border: none;
   border-radius: var(--radius-toolbar);
   background: transparent;
@@ -243,13 +272,35 @@ body,
 }
 
 .rail-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+  background: var(--bg-stripe-hover);
+  color: var(--text-secondary);
 }
 
 .rail-btn.is-active {
-  background: var(--bg-selected);
+  background: var(--bg-stripe-selected);
   color: var(--text);
+}
+
+.rail-label {
+  max-width: 100%;
+  font-size: 10.5px;
+  line-height: 1.15;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-btn.is-active .rail-label {
+  color: var(--text);
+}
+
+.rail-separator {
+  width: 24px;
+  height: 1px;
+  background: var(--border-strong);
+  margin: 2px 0;
+  flex-shrink: 0;
 }
 
 /* Left Tool Window Island */
@@ -278,7 +329,7 @@ body,
 }
 
 .panel-header {
-  height: 34px;
+  height: 38px;
   padding: 0 12px;
   display: flex;
   align-items: center;
@@ -476,30 +527,30 @@ body,
 }
 
 .tabs-bar {
-  height: 36px;
+  height: 38px;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 6px;
+  gap: 4px;
+  padding: 0 8px;
   background: var(--bg-island);
   border: 1px solid var(--border-island);
-  border-bottom: none;
+  border-bottom: 1px solid var(--border-subtle);
   border-top-left-radius: var(--radius-island);
   border-top-right-radius: var(--radius-island);
   overflow-x: auto;
 }
 
 .editor-tab {
-  height: 26px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 0 8px;
   border-radius: var(--radius-tab);
   cursor: pointer;
-  color: var(--text-muted);
-  font-size: 12px;
-  transition: background var(--dur-fast) var(--ease);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
 .editor-tab:hover {
@@ -510,7 +561,7 @@ body,
 .editor-tab.is-active {
   background: var(--bg-tab-active);
   color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border-tab-active);
 }
 
 .tab-close {
@@ -521,12 +572,29 @@ body,
   padding: 2px;
   border-radius: 3px;
   display: inline-flex;
-  opacity: 0.7;
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.editor-tab:hover .tab-close,
+.editor-tab.is-active .tab-close {
+  opacity: 0.85;
 }
 
 .tab-close:hover {
-  opacity: 1;
+  opacity: 1 !important;
   background: var(--bg-hover);
+}
+
+.tabs-bar .mini-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.tabs-bar .mini-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .breadcrumbs-bar {
@@ -586,17 +654,56 @@ body,
   border-bottom-left-radius: var(--radius-island);
   border-bottom-right-radius: var(--radius-island);
   margin-top: -6px;
+  padding: 16px;
 }
 
-/* Status Bar (OpenIDEA compact 26px bar) */
+.empty-hints {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.empty-hint-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.empty-hint-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.empty-hint-btn:hover {
+  color: var(--text-secondary);
+}
+
+.empty-hint-keys {
+  margin: 0;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Status Bar (OpenIDEA compact 30px bar on frame surface) */
 .status-bar {
-  height: 26px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  background: var(--bg-frame);
-  font-size: 11px;
+  padding: 0 12px 2px;
+  background: transparent;
+  font-size: 11.5px;
   color: var(--text-muted);
 }
 
@@ -604,7 +711,7 @@ body,
 .status-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .status-accent {
@@ -928,11 +1035,11 @@ body,
 }
 
 .dock-header {
-  height: 32px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -944,19 +1051,27 @@ body,
 }
 
 .dock-tab {
+  height: 26px;
   border: none;
   background: transparent;
-  color: var(--text-muted);
-  padding: 4px 8px;
+  color: var(--text-secondary);
+  padding: 0 9px;
   font-size: 12px;
   cursor: pointer;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-tab);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.dock-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .dock-tab.is-active {
-  background: var(--bg-selected);
+  background: var(--bg-tab-active);
   color: var(--text);
-  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border-tab-active);
+  font-weight: 500;
 }
 
 .dock-body {
