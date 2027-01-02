@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { autocompletion, closeBrackets, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
@@ -27,19 +27,25 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
+import { Lightbulb } from "lucide-react";
 import {
   ideClient,
+  type DiagnosticItem,
   type DocumentSymbolItem,
   type GitLineMarker,
   type IdeTheme,
   type KeymapProfile,
+  type LspInlayHint,
 } from "../bridge/ideClient";
 import {
   buildCodeVisionItems,
   formatUsageCountLabel,
   type CodeVisionItem,
 } from "../utils/codeVision";
+import { createFoldPreviewExtension } from "../utils/foldPreview";
 import { buildIndentGuideBackground, countIndentLevels } from "../utils/indentGuides";
+import { computeHeuristicInlayHints, mergeInlayHints } from "../utils/inlayHints";
+import { collectLocalIntentions, type IntentionActionItem } from "../utils/intentions";
 import {
   createIslandsEditorTheme,
   getHighlightStyle,
@@ -47,11 +53,126 @@ import {
 } from "../utils/islandsHighlight";
 import { getLanguageExtension } from "../utils/languages";
 import { findStickySymbolForLine } from "../utils/stickyScroll";
+import { detectTestTriggersInDocument, type TestGutterTarget } from "../utils/testGutter";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
 const setBookmarksEffect = StateEffect.define<number[]>();
 const setCodeVisionEffect = StateEffect.define<CodeVisionItem[]>();
 const setVcsMarkersEffect = StateEffect.define<GitLineMarker[]>();
+const setInlayHintsEffect = StateEffect.define<LspInlayHint[]>();
+const setTestTargetsEffect = StateEffect.define<TestGutterTarget[]>();
+
+class InlayHintWidget extends WidgetType {
+  constructor(readonly hint: LspInlayHint) {
+    super();
+  }
+
+  eq(other: InlayHintWidget): boolean {
+    return (
+      other.hint.label === this.hint.label &&
+      other.hint.kind === this.hint.kind &&
+      other.hint.line === this.hint.line &&
+      other.hint.col === this.hint.col
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = `cm-inlay-hint is-${this.hint.kind}`;
+    span.textContent = this.hint.label;
+    span.title = `Inlay Hint (${this.hint.kind})`;
+    return span;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function buildInlayHintsField() {
+  return StateField.define<DecorationSet>({
+    create() {
+      return Decoration.none;
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setInlayHintsEffect)) {
+          const doc = tr.state.doc;
+          const ranges = effect.value
+            .filter((h) => h.line >= 1 && h.line <= doc.lines)
+            .map((h) => {
+              const lineObj = doc.line(h.line);
+              const pos = Math.min(lineObj.to, lineObj.from + Math.max(0, h.col - 1));
+              return Decoration.widget({
+                widget: new InlayHintWidget(h),
+                side: h.kind === "parameter" ? -1 : 1,
+              }).range(pos);
+            });
+          return Decoration.set(ranges, true);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+}
+
+class TestRunGutterMarker extends GutterMarker {
+  constructor(
+    readonly target: TestGutterTarget,
+    readonly onRun?: (target: TestGutterTarget) => void,
+  ) {
+    super();
+  }
+
+  eq(other: TestRunGutterMarker): boolean {
+    return other.target.line === this.target.line && other.target.name === this.target.name;
+  }
+
+  toDOM(): HTMLElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cm-test-run-btn";
+    btn.textContent = "▷";
+    btn.title =
+      this.target.kind === "main"
+        ? `Executar ${this.target.name}()`
+        : `Executar teste: ${this.target.name}`;
+    btn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.onRun?.(this.target);
+    });
+    return btn;
+  }
+}
+
+function buildTestTargetsField(onRun?: (target: TestGutterTarget) => void) {
+  return StateField.define<RangeSet<GutterMarker>>({
+    create() {
+      return RangeSet.empty;
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setTestTargetsEffect)) {
+          const doc = tr.state.doc;
+          const sorted = effect.value
+            .filter((t) => t.line >= 1 && t.line <= doc.lines)
+            .sort((a, b) => a.line - b.line);
+          const seen = new Set<number>();
+          const ranges = [];
+          for (const t of sorted) {
+            if (seen.has(t.line)) continue;
+            seen.add(t.line);
+            ranges.push(new TestRunGutterMarker(t, onRun).range(doc.line(t.line).from));
+          }
+          return RangeSet.of(ranges);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+  });
+}
 
 class BookmarkLineMarker extends GutterMarker {
   elementClass = "cm-bm-active";
@@ -283,11 +404,13 @@ interface CodeEditorProps {
   fontSize: number;
   tabSize: number;
   showLineNumbers: boolean;
+  showInlayHints?: boolean;
   wordWrap: boolean;
   liteMode: boolean;
   breakpoints?: number[];
   bookmarkLines?: number[];
   vcsMarkers?: GitLineMarker[];
+  diagnostics?: DiagnosticItem[];
   jumpToLine?: { line: number; seq: number } | null;
   onChange: (nextValue: string) => void;
   onSave: () => void;
@@ -298,6 +421,8 @@ interface CodeEditorProps {
   onToggleBookmark?: (line: number, lineText: string) => void;
   onFindUsages?: (symbol: string) => void;
   onRequestRenameSymbol?: (symbol: string) => void;
+  onRunTestAtLine?: (target: TestGutterTarget) => void;
+  onAskAiPrompt?: (prompt: string) => void;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -310,11 +435,13 @@ export function CodeEditor({
   fontSize,
   tabSize,
   showLineNumbers,
+  showInlayHints = true,
   wordWrap,
   liteMode,
   breakpoints,
   bookmarkLines,
   vcsMarkers,
+  diagnostics,
   jumpToLine,
   onChange,
   onSave,
@@ -325,11 +452,22 @@ export function CodeEditor({
   onToggleBookmark,
   onFindUsages,
   onRequestRenameSymbol,
+  onRunTestAtLine,
+  onAskAiPrompt,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const outlineRef = useRef<DocumentSymbolItem[]>([]);
   const [stickySymbol, setStickySymbol] = useState<DocumentSymbolItem | null>(null);
+  const [hasQuickFixOnLine, setHasQuickFixOnLine] = useState(false);
+  const [intentionsMenu, setIntentionsMenu] = useState<{
+    line: number;
+    items: IntentionActionItem[];
+    selected: number;
+  } | null>(null);
+  const diagnosticsRef = useRef<DiagnosticItem[]>(diagnostics ?? []);
+  diagnosticsRef.current = diagnostics ?? [];
+
   const callbacksRef = useRef({
     onChange,
     onSave,
@@ -340,6 +478,8 @@ export function CodeEditor({
     onToggleBookmark,
     onFindUsages,
     onRequestRenameSymbol,
+    onRunTestAtLine,
+    onAskAiPrompt,
   });
   callbacksRef.current = {
     onChange,
@@ -351,6 +491,8 @@ export function CodeEditor({
     onToggleBookmark,
     onFindUsages,
     onRequestRenameSymbol,
+    onRunTestAtLine,
+    onAskAiPrompt,
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
@@ -360,6 +502,61 @@ export function CodeEditor({
   initialVcsRef.current = vcsMarkers ?? [];
 
   const skipHeavyHighlight = liteMode || value.length > MAX_HIGHLIGHT_CHARS;
+
+  const openIntentionsAtCursor = useCallback(
+    async (view: EditorView) => {
+      const head = view.state.selection.main.head;
+      const lineInfo = view.state.doc.lineAt(head);
+      const col = head - lineInfo.from + 1;
+      const lineDiags = diagnosticsRef.current.filter((d) => d.line === lineInfo.number);
+      const lspActions = !skipHeavyHighlight
+        ? await ideClient
+            .lspCodeActions(path, view.state.doc.toString(), lineInfo.number, col)
+            .catch(() => [])
+        : [];
+      const items = collectLocalIntentions(
+        path,
+        lineInfo.text,
+        lineInfo.number,
+        lineDiags,
+        lspActions,
+      );
+      if (items.length > 0) {
+        setIntentionsMenu({ line: lineInfo.number, items, selected: 0 });
+      }
+    },
+    [path, skipHeavyHighlight],
+  );
+  const openIntentionsRef = useRef(openIntentionsAtCursor);
+  openIntentionsRef.current = openIntentionsAtCursor;
+
+  const applyIntention = useCallback((action: IntentionActionItem) => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (action.askAiPrompt) {
+      callbacksRef.current.onAskAiPrompt?.(action.askAiPrompt);
+      setIntentionsMenu(null);
+      return;
+    }
+    if (action.fullEdit) {
+      const doc = view.state.doc;
+      const sLine = doc.line(Math.max(1, Math.min(action.fullEdit.fromLine, doc.lines)));
+      const eLine = doc.line(Math.max(1, Math.min(action.fullEdit.toLine, doc.lines)));
+      const from = Math.min(sLine.to, sLine.from + Math.max(0, action.fullEdit.fromCol - 1));
+      const to = Math.min(eLine.to, eLine.from + Math.max(0, action.fullEdit.toCol - 1));
+      view.dispatch({
+        changes: { from, to, insert: action.fullEdit.newText },
+      });
+    } else if (action.replacementLine !== undefined && intentionsMenu) {
+      const clamped = Math.max(1, Math.min(intentionsMenu.line, view.state.doc.lines));
+      const lineObj = view.state.doc.line(clamped);
+      view.dispatch({
+        changes: { from: lineObj.from, to: lineObj.to, insert: action.replacementLine },
+      });
+    }
+    setIntentionsMenu(null);
+    view.focus();
+  }, [intentionsMenu]);
 
   useEffect(() => {
     const parent = containerRef.current;
@@ -478,12 +675,22 @@ export function CodeEditor({
 
     const bmField = buildBookmarkField(initialBookmarksRef.current);
     const vcsField = buildVcsField(initialVcsRef.current);
+    const inlayHintsField = buildInlayHintsField();
+    const testTargetsField = buildTestTargetsField((target) => {
+      callbacksRef.current.onRunTestAtLine?.(target);
+    });
 
     const extensions = [
       bpField,
       bmField,
       vcsField,
       codeVisionField,
+      inlayHintsField,
+      testTargetsField,
+      gutter({
+        class: "cm-test-gutter",
+        markers: (v) => v.state.field(testTargetsField),
+      }),
       ...lineNumberExt,
       gutter({
         class: "cm-vcs-gutter",
@@ -501,6 +708,13 @@ export function CodeEditor({
           key: "Mod-s",
           run: () => {
             callbacksRef.current.onSave();
+            return true;
+          },
+        },
+        {
+          key: "Alt-Enter",
+          run: (view) => {
+            void openIntentionsRef.current(view);
             return true;
           },
         },
@@ -595,6 +809,7 @@ export function CodeEditor({
             highlightSelectionMatches(),
             buildIndentGuidesPlugin(tabSize),
             foldGutter(),
+            createFoldPreviewExtension(),
             autocompletion({ override: [lspCompletionSource] }),
             lspLinter,
             lspHoverTooltip,
@@ -613,6 +828,12 @@ export function CodeEditor({
           const sel = update.state.selection.main;
           const line = update.state.doc.lineAt(sel.head);
           callbacksRef.current.onCursorChange(line.number, sel.head - line.from + 1);
+          const lineDiags = diagnosticsRef.current.filter((d) => d.line === line.number);
+          const localFixable = collectLocalIntentions(path, line.text, line.number, lineDiags);
+          setHasQuickFixOnLine(localFixable.length > 0);
+          if (update.selectionSet) {
+            setIntentionsMenu(null);
+          }
           if (callbacksRef.current.onSelectionChange) {
             if (sel.empty) {
               callbacksRef.current.onSelectionChange(null);
@@ -734,6 +955,46 @@ export function CodeEditor({
 
   useEffect(() => {
     const view = viewRef.current;
+    if (!view) return;
+    if (skipHeavyHighlight) {
+      view.dispatch({ effects: setTestTargetsEffect.of([]) });
+      return;
+    }
+    const targets = detectTestTriggersInDocument(path, value);
+    view.dispatch({ effects: setTestTargetsEffect.of(targets) });
+  }, [path, value, skipHeavyHighlight, theme, keymapProfile, fontSize, tabSize, showLineNumbers, wordWrap]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (skipHeavyHighlight || !showInlayHints) {
+      view.dispatch({ effects: setInlayHintsEffect.of([]) });
+      return;
+    }
+    let cancelled = false;
+    const totalLines = view.state.doc.lines;
+    const heuristics = computeHeuristicInlayHints(path, value, 1, Math.min(totalLines, 300));
+    view.dispatch({ effects: setInlayHintsEffect.of(heuristics) });
+
+    const timer = window.setTimeout(() => {
+      void ideClient
+        .lspInlayHints(path, value, 1, Math.min(totalLines, 300))
+        .then((lspHints) => {
+          if (cancelled || !viewRef.current || lspHints.length === 0) return;
+          const merged = mergeInlayHints(lspHints, heuristics);
+          viewRef.current.dispatch({ effects: setInlayHintsEffect.of(merged) });
+        })
+        .catch(() => {});
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [path, value, skipHeavyHighlight, showInlayHints, theme, keymapProfile, fontSize, tabSize, showLineNumbers, wordWrap]);
+
+  useEffect(() => {
+    const view = viewRef.current;
     if (!view || !jumpToLine) return;
     const clampedLine = Math.max(1, Math.min(jumpToLine.line, view.state.doc.lines));
     const lineInfo = view.state.doc.line(clampedLine);
@@ -767,6 +1028,99 @@ export function CodeEditor({
           <span>{stickySymbol.name}</span>
           <span className="lsp-line">:{stickySymbol.line}</span>
         </button>
+      ) : null}
+
+      {!skipHeavyHighlight && hasQuickFixOnLine ? (
+        <button
+          type="button"
+          className="cm-lightbulb-btn"
+          onClick={() => {
+            if (viewRef.current) {
+              void openIntentionsRef.current(viewRef.current);
+            }
+          }}
+          title="Quick Fixes & Intenções (Alt+Enter)"
+        >
+          <Lightbulb size={13} />
+          <span>Alt+Enter</span>
+        </button>
+      ) : null}
+
+      {intentionsMenu ? (
+        <div
+          className="cm-intentions-popup"
+          role="dialog"
+          aria-label="Quick Fixes e Intenções"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setIntentionsMenu(null);
+              viewRef.current?.focus();
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setIntentionsMenu((prev) =>
+                prev
+                  ? { ...prev, selected: (prev.selected + 1) % prev.items.length }
+                  : prev,
+              );
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setIntentionsMenu((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      selected: (prev.selected - 1 + prev.items.length) % prev.items.length,
+                    }
+                  : prev,
+              );
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              const chosen = intentionsMenu.items[intentionsMenu.selected];
+              if (chosen) applyIntention(chosen);
+            }
+          }}
+        >
+          <div className="cm-intentions-head">
+            <span>
+              <Lightbulb size={12} /> Quick Fixes & Intenções · L{intentionsMenu.line}
+            </span>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                setIntentionsMenu(null);
+                viewRef.current?.focus();
+              }}
+            >
+              Esc
+            </button>
+          </div>
+          <div className="cm-intentions-list">
+            {intentionsMenu.items.map((action, idx) => (
+              <button
+                key={action.id}
+                type="button"
+                autoFocus={idx === intentionsMenu.selected}
+                className={`cm-intention-item ${
+                  idx === intentionsMenu.selected ? "is-selected" : ""
+                }`}
+                onMouseEnter={() =>
+                  setIntentionsMenu((prev) => (prev ? { ...prev, selected: idx } : prev))
+                }
+                onClick={() => applyIntention(action)}
+              >
+                <span className={`cm-intention-badge is-${action.kind}`}>
+                  {action.kind === "quickfix"
+                    ? "Fix"
+                    : action.kind === "ai"
+                      ? "AI"
+                      : "Alt"}
+                </span>
+                <span>{action.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       ) : null}
     </div>
   );

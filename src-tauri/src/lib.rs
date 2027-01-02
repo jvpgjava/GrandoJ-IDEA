@@ -16,8 +16,8 @@ use grandoj_db::{DbQueryResult, DbTableInfo};
 use grandoj_git::{GitBranch, GitCommitEntry, GitLineMarker, GitStatusSummary};
 use grandoj_http::{HttpRequestSpec, HttpResponsePayload};
 use grandoj_lsp::{
-    DiagnosticItem, DocumentSymbolItem, LspCompletionItem, LspHoverResult, LspLocation,
-    LspServerStatus, LspSessionManager,
+    DiagnosticItem, DocumentSymbolItem, LspCodeAction, LspCompletionItem, LspHoverResult,
+    LspInlayHint, LspLocation, LspServerStatus, LspSessionManager,
 };
 use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
 use grandoj_vfs::{
@@ -544,6 +544,40 @@ fn lsp_goto_definition(
         return Ok(None);
     }
     Ok(state.lsp_manager.goto_definition(&root, &path, &content, line, col))
+}
+
+#[tauri::command]
+fn lsp_inlay_hints(
+    path: String,
+    content: String,
+    start_line: u32,
+    end_line: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<LspInlayHint>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    if ensure_trusted(&state, &root).is_err() {
+        return Ok(Vec::new());
+    }
+    Ok(state
+        .lsp_manager
+        .inlay_hints(&root, &path, &content, start_line, end_line))
+}
+
+#[tauri::command]
+fn lsp_code_actions(
+    path: String,
+    content: String,
+    line: u32,
+    col: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<LspCodeAction>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?.clone();
+    if ensure_trusted(&state, &root).is_err() {
+        return Ok(Vec::new());
+    }
+    Ok(state
+        .lsp_manager
+        .code_actions(&root, &path, &content, line, col))
 }
 
 #[tauri::command]
@@ -1151,6 +1185,8 @@ pub fn run() {
             lsp_sync_document,
             lsp_complete,
             lsp_goto_definition,
+            lsp_inlay_hints,
+            lsp_code_actions,
             query_lsp_hover,
             parse_http_file,
             execute_http_request,

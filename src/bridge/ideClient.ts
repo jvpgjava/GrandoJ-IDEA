@@ -17,6 +17,7 @@ export interface IdeSettings {
   tab_size: number;
   insert_spaces: boolean;
   show_line_numbers: boolean;
+  show_inlay_hints: boolean;
   word_wrap: boolean;
   auto_save: boolean;
   lite_mode: boolean;
@@ -170,6 +171,23 @@ export interface LspLocation {
   path: string;
   line: number;
   col: number;
+}
+
+export interface LspInlayHint {
+  line: number;
+  col: number;
+  label: string;
+  kind: "type" | "parameter" | "closingLabel" | "other" | string;
+}
+
+export interface LspCodeAction {
+  title: string;
+  kind?: string | null;
+  edit_text?: string | null;
+  start_line?: number | null;
+  start_col?: number | null;
+  end_line?: number | null;
+  end_col?: number | null;
 }
 
 export interface HttpHeaderPair {
@@ -453,6 +471,7 @@ let mockSettings: IdeSettings = {
   tab_size: 4,
   insert_spaces: true,
   show_line_numbers: true,
+  show_inlay_hints: true,
   word_wrap: false,
   auto_save: false,
   lite_mode: false,
@@ -1215,6 +1234,40 @@ export const ideClient = {
       return invoke<LspLocation | null>("lsp_goto_definition", { path, content, line, col });
     }
     return null;
+  },
+
+  async lspInlayHints(
+    path: string,
+    content: string,
+    startLine: number,
+    endLine: number,
+  ): Promise<LspInlayHint[]> {
+    if (isTauriRuntime()) {
+      return invoke<LspInlayHint[]>("lsp_inlay_hints", {
+        path,
+        content,
+        startLine,
+        endLine,
+      });
+    }
+    return [];
+  },
+
+  async lspCodeActions(
+    path: string,
+    content: string,
+    line: number,
+    col: number,
+  ): Promise<LspCodeAction[]> {
+    if (isTauriRuntime()) {
+      return invoke<LspCodeAction[]>("lsp_code_actions", {
+        path,
+        content,
+        line,
+        col,
+      });
+    }
+    return [];
   },
 
   async parseHttpFile(source: string): Promise<HttpRequestSpec[]> {

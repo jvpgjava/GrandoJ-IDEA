@@ -89,6 +89,15 @@ export function SettingsModal({ settings, onUpdate, onClose }: SettingsModalProp
           <label className="setting-check">
             <input
               type="checkbox"
+              checked={settings.show_inlay_hints}
+              onChange={(e) => patch({ show_inlay_hints: e.target.checked })}
+            />
+            <span>Exibir Inlay Hints (tipos e nomes de parâmetros inline)</span>
+          </label>
+
+          <label className="setting-check">
+            <input
+              type="checkbox"
               checked={settings.word_wrap}
               onChange={(e) => patch({ word_wrap: e.target.checked })}
             />
