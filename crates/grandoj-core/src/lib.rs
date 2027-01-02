@@ -114,6 +114,29 @@ impl WorkspaceTrustStore {
     }
 }
 
+/// Armazena workspaces recentes em ordem MRU (mais recente primeiro), sem duplicatas.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentWorkspacesStore {
+    pub paths: Vec<String>,
+}
+
+impl RecentWorkspacesStore {
+    pub fn push(&mut self, path: &Path, max_items: usize) {
+        let key = fs::canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .into_owned();
+        if key.trim().is_empty() {
+            return;
+        }
+        self.paths.retain(|item| item != &key);
+        self.paths.insert(0, key);
+        if max_items > 0 && self.paths.len() > max_items {
+            self.paths.truncate(max_items);
+        }
+    }
+}
+
 /// Escreve um valor JSON de forma atômica (arquivo temporário + rename).
 pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
@@ -209,5 +232,20 @@ mod tests {
         assert!(!store.is_trusted(&dir));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recent_workspaces_deduplicates_and_caps_list() {
+        let mut store = RecentWorkspacesStore::default();
+        store.push(Path::new("/tmp/alpha"), 3);
+        store.push(Path::new("/tmp/beta"), 3);
+        store.push(Path::new("/tmp/gamma"), 3);
+        store.push(Path::new("/tmp/alpha"), 3);
+        store.push(Path::new("/tmp/delta"), 3);
+
+        assert_eq!(store.paths.len(), 3);
+        assert_eq!(store.paths[0], "/tmp/delta");
+        assert_eq!(store.paths[1], "/tmp/alpha");
+        assert_eq!(store.paths[2], "/tmp/gamma");
     }
 }

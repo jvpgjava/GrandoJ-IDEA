@@ -56,6 +56,23 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 - [x] **Etapa 7 — LSP Persistente & Inteligência de Código (`grandoj-lsp`)**: sessões stdio persistentes sem download automático, autocomplete, diagnósticos em tempo real, hover, outline e `F12` Go-to-Definition.
 - [x] **Etapa 8 — HTTP Client, SQLite & Depurador DAP (`grandoj-http`, `grandoj-db`, `grandoj-dap`)**: cliente `.http`, navegador SQLite embutido e depurador DAP com breakpoints clicáveis, call stack e variáveis.
 - [x] **Etapa 9 — Integração CreatingJ AI PKCE & Diff Apply (`grandoj-ai`)**: autenticação OAuth PKCE loopback (`127.0.0.1`), renovação automática de token, stream SSE `/api/v1`, proteção contra vazamento de segredos e preview de diff + aplicação no arquivo ativo.
+- [x] **Etapa 10 — Produtividade & Ergonomia Islands (`src/` + `grandoj-core`)**: barra lateral redimensionável e recolhível (`Ctrl+B` / `Alt+1`), `Shift+Shift` (Search Everywhere), `Ctrl+G` / `:linha`, busca/substituição (`Ctrl+F` / `Ctrl+H`), code folding, reabertura de aba (`Ctrl+Shift+T`), botão **Executar** na toolbar e switcher de **Projetos Recentes**.
+
+---
+
+## Atalhos Principais
+
+| Atalho | Ação |
+| --- | --- |
+| `Shift+Shift` / `Ctrl+K` | Search Everywhere, arquivos, ações rápidas e `:linha` |
+| `Ctrl+G` | Ir para linha no arquivo ativo |
+| `Ctrl+F` / `Ctrl+H` | Buscar e substituir no editor |
+| `Ctrl+Shift+F` | Busca global no workspace |
+| `Ctrl+B` / `Alt+1` | Ocultar/mostrar barra lateral ou alternar painel Projeto |
+| `Ctrl+Shift+T` | Reabrir última aba fechada (ou clique do meio para fechar) |
+| `F12` | Go-to-Definition via servidor LSP conectado |
+| `Alt+F12` | Alternar dock do Terminal PTY, Tarefas e Test Runner |
+| `Ctrl+,` | Abrir Configurações (Tema, Keymap Vim/IntelliJ, Modo Lite) |
 
 ---
 

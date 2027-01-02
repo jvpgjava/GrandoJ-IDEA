@@ -1,7 +1,7 @@
 use grandoj_ai::{AiReplyResult, ConversationSummary, CreatingJConfig, SystemStatusResponse};
 use grandoj_core::{
-    CoreError, IdeSettings, WorkspaceInfo, WorkspaceTrustStore, load_json_or_default,
-    save_json_atomic,
+    CoreError, IdeSettings, RecentWorkspacesStore, WorkspaceInfo, WorkspaceTrustStore,
+    load_json_or_default, save_json_atomic,
 };
 use grandoj_dap::{DapAdapterStatus, DapBreakpoint, DapLaunchConfig, DapSessionManager, DapSnapshot};
 use grandoj_db::{DbQueryResult, DbTableInfo};
@@ -21,6 +21,7 @@ pub struct AppState {
     pub workspace_root: Mutex<PathBuf>,
     pub settings: Mutex<IdeSettings>,
     pub trust_store: Mutex<WorkspaceTrustStore>,
+    pub recent_workspaces: Mutex<RecentWorkspacesStore>,
     pub ai_config: Mutex<CreatingJConfig>,
     pub pty_manager: PtyManager,
     pub lsp_manager: LspSessionManager,
@@ -44,12 +45,16 @@ impl Default for AppState {
         let config_dir = resolve_config_dir();
         let settings: IdeSettings = load_json_or_default(&config_dir.join("settings.json"));
         let trust_store: WorkspaceTrustStore = load_json_or_default(&config_dir.join("trust.json"));
+        let mut recent_workspaces: RecentWorkspacesStore =
+            load_json_or_default(&config_dir.join("recent_workspaces.json"));
+        recent_workspaces.push(&cwd, 10);
         let ai_config: CreatingJConfig = load_json_or_default(&config_dir.join("creatingj.json"));
 
         Self {
             workspace_root: Mutex::new(cwd),
             settings: Mutex::new(settings),
             trust_store: Mutex::new(trust_store),
+            recent_workspaces: Mutex::new(recent_workspaces),
             ai_config: Mutex::new(ai_config),
             pty_manager: PtyManager::default(),
             lsp_manager: LspSessionManager::default(),
@@ -95,9 +100,21 @@ fn open_workspace_dir(path: String, state: State<'_, AppState>) -> Result<Worksp
         let mut root = state.workspace_root.lock().map_err(|e| e.to_string())?;
         *root = canonical.clone();
     }
+    {
+        let mut recent = state.recent_workspaces.lock().map_err(|e| e.to_string())?;
+        recent.push(&canonical, 10);
+        save_json_atomic(&state.config_dir.join("recent_workspaces.json"), &*recent)
+            .map_err(|e| e.to_string())?;
+    }
     let store = state.trust_store.lock().map_err(|e| e.to_string())?;
     let trusted = store.is_trusted(&canonical);
     Ok(WorkspaceInfo::new(canonical).with_trust(trusted))
+}
+
+#[tauri::command]
+fn list_recent_workspaces(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let recent = state.recent_workspaces.lock().map_err(|e| e.to_string())?;
+    Ok(recent.paths.clone())
 }
 
 #[tauri::command]
@@ -682,6 +699,7 @@ pub fn run() {
             get_workspace_info,
             set_workspace_trust,
             open_workspace_dir,
+            list_recent_workspaces,
             get_settings,
             update_settings,
             list_workspace_tree,
