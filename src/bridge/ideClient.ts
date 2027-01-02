@@ -922,7 +922,26 @@ export const ideClient = {
     if (isTauriRuntime()) {
       return invoke<LspHoverResult | null>("query_lsp_hover", { path, content, line, col });
     }
-    return null;
+    const lines = content.split("\n");
+    const lineText = lines[line - 1] ?? "";
+    const offset = Math.max(0, col - 1);
+    let word: string | null = null;
+    for (const m of lineText.matchAll(/[A-Za-z_]\w*/g)) {
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      if (offset >= start && offset <= end) {
+        word = m[0];
+        break;
+      }
+    }
+    if (!word) return null;
+    const outline = await this.getDocumentOutline(path, content);
+    const decl = outline.find((sym) => sym.name === word);
+    if (!decl) return null;
+    return {
+      source: "grandoj-preview-lsp",
+      contents: `${decl.kind} ${decl.name}\nDeclarado em ${path}:${decl.line}\n(Alt+F7 para buscar usos)`,
+    };
   },
 
   async lspSyncDocument(path: string, content: string): Promise<void> {

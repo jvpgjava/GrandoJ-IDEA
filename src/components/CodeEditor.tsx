@@ -12,9 +12,24 @@ import {
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
-import { EditorView, GutterMarker, gutter, keymap, lineNumbers } from "@codemirror/view";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  GutterMarker,
+  WidgetType,
+  gutter,
+  hoverTooltip,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
+import {
+  buildCodeVisionItems,
+  formatUsageCountLabel,
+  type CodeVisionItem,
+} from "../utils/codeVision";
 import {
   createIslandsEditorTheme,
   getHighlightStyle,
@@ -23,6 +38,7 @@ import {
 import { getLanguageExtension } from "../utils/languages";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
+const setCodeVisionEffect = StateEffect.define<CodeVisionItem[]>();
 
 class BreakpointMarker extends GutterMarker {
   toDOM() {
@@ -56,6 +72,74 @@ function buildBreakpointField(initialLines: number[]) {
       }
       return tr.docChanged ? value.map(tr.changes) : value;
     },
+  });
+}
+
+class CodeVisionWidget extends WidgetType {
+  constructor(
+    readonly item: CodeVisionItem,
+    readonly onClickSymbol: (symbol: string) => void,
+  ) {
+    super();
+  }
+
+  eq(other: CodeVisionWidget): boolean {
+    return (
+      other.item.symbol === this.item.symbol &&
+      other.item.line === this.item.line &&
+      other.item.indentSpaces === this.item.indentSpaces &&
+      other.item.usagesCount === this.item.usagesCount
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "cm-code-vision-row";
+    row.style.paddingLeft = `${this.item.indentSpaces}ch`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cm-code-vision-btn";
+    btn.textContent = formatUsageCountLabel(this.item.usagesCount);
+    btn.title = `${this.item.kind} ${this.item.symbol} — clique para abrir Find Usages (Alt+F7)`;
+    btn.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.onClickSymbol(this.item.symbol);
+    });
+    row.appendChild(btn);
+    return row;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function buildCodeVisionField(onClickSymbol: (symbol: string) => void) {
+  return StateField.define<DecorationSet>({
+    create() {
+      return Decoration.none;
+    },
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(setCodeVisionEffect)) {
+          const doc = tr.state.doc;
+          const ranges = effect.value
+            .filter((item) => item.line >= 1 && item.line <= doc.lines)
+            .sort((a, b) => a.line - b.line)
+            .map((item) =>
+              Decoration.widget({
+                widget: new CodeVisionWidget(item, onClickSymbol),
+                side: -1,
+                block: true,
+              }).range(doc.line(item.line).from),
+            );
+          return Decoration.set(ranges, true);
+        }
+      }
+      return tr.docChanged ? value.map(tr.changes) : value;
+    },
+    provide: (f) => EditorView.decorations.from(f),
   });
 }
 
@@ -184,9 +268,49 @@ export function CodeEditor({
     );
 
     const bpField = buildBreakpointField(initialBreakpointsRef.current);
+    const codeVisionField = buildCodeVisionField((sym) => {
+      callbacksRef.current.onFindUsages?.(sym);
+    });
+    const lspHoverTooltip = hoverTooltip(
+      async (view, pos) => {
+        if (skipHeavyHighlight) return null;
+        const wordRange = view.state.wordAt(pos);
+        if (!wordRange) return null;
+        const lineInfo = view.state.doc.lineAt(pos);
+        const res = await ideClient
+          .queryLspHover(
+            path,
+            view.state.doc.toString(),
+            lineInfo.number,
+            pos - lineInfo.from + 1,
+          )
+          .catch(() => null);
+        if (!res || !res.contents.trim()) return null;
+        return {
+          pos: wordRange.from,
+          end: wordRange.to,
+          above: true,
+          create() {
+            const dom = document.createElement("div");
+            dom.className = "cm-lsp-hover";
+            const server = document.createElement("div");
+            server.className = "cm-lsp-hover-server";
+            server.textContent = res.source;
+            const body = document.createElement("pre");
+            body.className = "cm-lsp-hover-body";
+            body.textContent = res.contents;
+            dom.appendChild(server);
+            dom.appendChild(body);
+            return { dom };
+          },
+        };
+      },
+      { hoverTime: 350 },
+    );
 
     const extensions = [
       bpField,
+      codeVisionField,
       gutter({
         class: "cm-bp-gutter",
         markers: (v) => v.state.field(bpField),
@@ -278,6 +402,7 @@ export function CodeEditor({
             autocompletion({ override: [lspCompletionSource] }),
             lintGutter(),
             lspLinter,
+            lspHoverTooltip,
           ]),
       createIslandsEditorTheme(isDarkTheme(theme), fontSize),
       syntaxHighlighting(getHighlightStyle(theme)),
@@ -336,6 +461,34 @@ export function CodeEditor({
       });
     }
   }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (skipHeavyHighlight) {
+      view.dispatch({ effects: setCodeVisionEffect.of([]) });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void ideClient
+        .getDocumentOutline(path, value)
+        .then((outline) =>
+          buildCodeVisionItems(value, outline, (sym, lim) => ideClient.findUsages(sym, lim)),
+        )
+        .then((items) => {
+          if (cancelled || !viewRef.current) return;
+          viewRef.current.dispatch({
+            effects: setCodeVisionEffect.of(items),
+          });
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [path, value, skipHeavyHighlight, theme, keymapProfile, fontSize, tabSize, showLineNumbers, wordWrap]);
 
   useEffect(() => {
     const view = viewRef.current;

@@ -50,5 +50,14 @@ describe("ideClient preview mode", () => {
     const todos = await ideClient.scanTodos();
     expect(todos.some((t) => t.path === "src/todo_sample.ts" && t.tag === "TODO")).toBe(true);
     await ideClient.deletePath("src/todo_sample.ts");
+
+    const hover = await ideClient.queryLspHover(
+      "crates/grandoj-core/src/lib.rs",
+      "pub struct IdeSettings {\n  pub font_size: u16,\n}",
+      1,
+      16,
+    );
+    expect(hover?.source).toBe("grandoj-preview-lsp");
+    expect(hover?.contents).toContain("struct IdeSettings");
   });
 });
