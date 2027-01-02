@@ -145,6 +145,45 @@ export function App() {
     [sidebarWidth],
   );
 
+  const [dockHeight, setDockHeight] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("grandoj:dockHeight"));
+      if (Number.isFinite(saved) && saved >= 140 && saved <= 480) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 220;
+  });
+
+  const startDockResize = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startY = event.clientY;
+      const initialHeight = dockHeight;
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const nextHeight = Math.max(140, Math.min(480, initialHeight + (startY - moveEvent.clientY)));
+        setDockHeight(nextHeight);
+      };
+
+      const onMouseUp = (upEvent: MouseEvent) => {
+        const finalHeight = Math.max(140, Math.min(480, initialHeight + (startY - upEvent.clientY)));
+        setDockHeight(finalHeight);
+        try {
+          window.localStorage.setItem("grandoj:dockHeight", String(finalHeight));
+        } catch {
+          // ignore
+        }
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    },
+    [dockHeight],
+  );
+
   const refreshTree = useCallback(async () => {
     const tree = await ideClient.listTree();
     setEntries(tree);
@@ -470,10 +509,18 @@ export function App() {
             <FolderOpen size={13} />
             {workspace?.name ?? "carregando..."}
           </button>
-          <span className="branch-pill">
+          <button
+            type="button"
+            className="branch-pill workspace-btn"
+            onClick={() => {
+              setLeftPanel("git");
+              setSidebarOpen(true);
+            }}
+            title="Abrir painel Git Integrado"
+          >
             <GitBranch size={13} />
             {branch}
-          </span>
+          </button>
           <button
             type="button"
             className={`trust-pill ${workspace?.trust_approved ? "is-trusted" : "is-untrusted"}`}
@@ -912,11 +959,21 @@ export function App() {
           )}
 
           {terminalOpen ? (
-            <TerminalDock
-              externalRunTrigger={runTrigger}
-              onClose={() => setTerminalOpen(false)}
-              onStatusMessage={setStatusMessage}
-            />
+            <>
+              <div
+                className="dock-resizer"
+                role="separator"
+                aria-orientation="horizontal"
+                title="Arrastar para redimensionar terminal"
+                onMouseDown={startDockResize}
+              />
+              <TerminalDock
+                height={dockHeight}
+                externalRunTrigger={runTrigger}
+                onClose={() => setTerminalOpen(false)}
+                onStatusMessage={setStatusMessage}
+              />
+            </>
           ) : null}
         </main>
       </div>
@@ -924,15 +981,37 @@ export function App() {
       <footer className="status-bar">
         <div className="status-left">
           <span>{statusMessage}</span>
-          <span>Keymap: {settings?.keymap ?? "intellij"}</span>
-          {settings?.lite_mode ? <span className="status-accent">Modo Lite</span> : null}
+          <button
+            type="button"
+            className="status-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="Abrir Configurações (Ctrl+,)"
+          >
+            Keymap: {settings?.keymap ?? "intellij"}
+          </button>
+          <button
+            type="button"
+            className={`status-btn ${settings?.lite_mode ? "status-accent" : ""}`}
+            onClick={() => void toggleLiteMode()}
+            title="Alternar Modo Lite (menor consumo de memória)"
+          >
+            {settings?.lite_mode ? "Modo Lite ON" : "Modo Padrão"}
+          </button>
         </div>
         <div className="status-right">
           {activeTab ? (
             <>
-              <span>
+              <button
+                type="button"
+                className="status-btn"
+                onClick={() => {
+                  setPaletteQuery(":");
+                  setPaletteOpen(true);
+                }}
+                title="Ir para linha (Ctrl+G)"
+              >
                 Ln {cursor.line}, Col {cursor.col}
-              </span>
+              </button>
               <span>{detectLanguageLabel(activeTab.path)}</span>
             </>
           ) : null}
