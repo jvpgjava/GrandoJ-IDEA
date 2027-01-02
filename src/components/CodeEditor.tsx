@@ -1,14 +1,25 @@
 import { useEffect, useRef } from "react";
 import { autocompletion, closeBrackets, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from "@codemirror/language";
+import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  indentUnit,
+  syntaxHighlighting,
+} from "@codemirror/language";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, GutterMarker, gutter, keymap, lineNumbers } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { ideClient, type IdeTheme, type KeymapProfile } from "../bridge/ideClient";
+import {
+  createIslandsEditorTheme,
+  islandsDarkHighlight,
+  islandsLightHighlight,
+} from "../utils/islandsHighlight";
 import { getLanguageExtension } from "../utils/languages";
 
 const setBreakpointsEffect = StateEffect.define<number[]>();
@@ -244,29 +255,10 @@ export function CodeEditor({
             lintGutter(),
             lspLinter,
           ]),
-      EditorView.theme({
-        "&": {
-          height: "100%",
-          fontSize: `${fontSize}px`,
-          lineHeight: "22px",
-          fontFamily: "'JetBrains Mono', Consolas, monospace",
-          backgroundColor: "var(--bg-island)",
-          color: "var(--fg-editor)",
-        },
-        ".cm-gutters": {
-          backgroundColor: "var(--bg-island)",
-          color: "var(--fg-gutter)",
-          borderRight: "1px solid var(--border-subtle)",
-        },
-        ".cm-activeLineGutter": {
-          backgroundColor: "transparent",
-          color: "var(--fg-line-current)",
-        },
-        ".cm-activeLine": {
-          backgroundColor: "var(--bg-current-line)",
-        },
-        ".cm-scroller": { overflow: "auto" },
-      }),
+      createIslandsEditorTheme(theme !== "grandoj_light", fontSize),
+      syntaxHighlighting(
+        theme === "grandoj_light" ? islandsLightHighlight : islandsDarkHighlight,
+      ),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           const next = update.state.doc.toString();
@@ -288,9 +280,6 @@ export function CodeEditor({
     }
     if (wordWrap) {
       extensions.push(EditorView.lineWrapping);
-    }
-    if (theme === "grandoj_dark") {
-      extensions.push(oneDark);
     }
 
     const state = EditorState.create({
