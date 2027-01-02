@@ -1634,3 +1634,21 @@ body,
   background: var(--bg-hover);
   color: var(--text);
 }
+
+.status-diag.has-errors {
+  color: var(--status-err);
+}
+
+.git-commit-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+
+.git-commit-btn:hover {
+  background: var(--bg-hover);
+}

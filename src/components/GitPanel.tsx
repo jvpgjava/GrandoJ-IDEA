@@ -308,12 +308,24 @@ export function GitPanel({ onOpenFile, onBranchChange, onStatusMessage }: GitPan
 
         <div className="git-section-title">HISTÓRICO RECENTE</div>
         {commits.map((c) => (
-          <div key={c.hash} className="git-commit-row">
+          <button
+            key={c.hash}
+            type="button"
+            className="git-commit-row git-commit-btn"
+            onClick={async () => {
+              try {
+                const detail = await ideClient.gitShowCommit(c.hash);
+                setDiffTitle(`Commit ${c.short_hash}`);
+                setDiffText(detail || "(commit sem alterações visíveis)");
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
+            }}
+            title={`${c.author} (${c.date}) — clique para ver detalhes`}
+          >
             <span className="git-hash">{c.short_hash}</span>
-            <span className="git-subject" title={`${c.author} (${c.date})`}>
-              {c.subject}
-            </span>
-          </div>
+            <span className="git-subject">{c.subject}</span>
+          </button>
         ))}
       </div>
     </div>
