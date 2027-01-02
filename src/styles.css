@@ -2059,3 +2059,57 @@ body,
   color: var(--text-secondary);
 }
 
+/* Inline Code Vision & LSP Hover Tooltip (OpenIDEA Islands style) */
+.cm-code-vision-row {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+
+.cm-code-vision-btn {
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+  margin-left: 2px;
+  border-radius: 3px;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.cm-code-vision-btn:hover {
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.cm-lsp-hover {
+  max-width: 440px;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.cm-lsp-hover-server {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cm-lsp-hover-body {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+
