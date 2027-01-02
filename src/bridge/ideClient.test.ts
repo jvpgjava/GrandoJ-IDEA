@@ -38,5 +38,17 @@ describe("ideClient preview mode", () => {
     );
     expect(symbols.some((s) => s.name === "IdeSettings" && s.kind === "struct")).toBe(true);
     expect(symbols.some((s) => s.name === "save_json" && s.kind === "fn")).toBe(true);
+
+    await ideClient.createFile(
+      "src/todo_sample.ts",
+      "// TODO: integrar code vision\nexport function take() {}\nexport function intake() {}\nexport function caller() { return take(); }\n",
+    );
+    const usages = await ideClient.findUsages("take");
+    expect(usages).toHaveLength(2);
+    expect(usages.every((u) => !u.preview.includes("intake"))).toBe(true);
+
+    const todos = await ideClient.scanTodos();
+    expect(todos.some((t) => t.path === "src/todo_sample.ts" && t.tag === "TODO")).toBe(true);
+    await ideClient.deletePath("src/todo_sample.ts");
   });
 });

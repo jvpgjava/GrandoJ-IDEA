@@ -76,6 +76,7 @@ interface CodeEditorProps {
   onCursorChange: (line: number, col: number) => void;
   onGotoDefinition?: (path: string, line: number) => void;
   onToggleBreakpoint?: (line: number) => void;
+  onFindUsages?: (symbol: string) => void;
 }
 
 const MAX_HIGHLIGHT_CHARS = 500_000;
@@ -97,6 +98,7 @@ export function CodeEditor({
   onCursorChange,
   onGotoDefinition,
   onToggleBreakpoint,
+  onFindUsages,
 }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -106,6 +108,7 @@ export function CodeEditor({
     onCursorChange,
     onGotoDefinition,
     onToggleBreakpoint,
+    onFindUsages,
   });
   callbacksRef.current = {
     onChange,
@@ -113,6 +116,7 @@ export function CodeEditor({
     onCursorChange,
     onGotoDefinition,
     onToggleBreakpoint,
+    onFindUsages,
   };
   const initialBreakpointsRef = useRef<number[]>(breakpoints ?? []);
   initialBreakpointsRef.current = breakpoints ?? [];
@@ -236,6 +240,26 @@ export function CodeEditor({
                   callbacksRef.current.onGotoDefinition(loc.path, loc.line);
                 }
               });
+            return true;
+          },
+        },
+        {
+          key: "Alt-F7",
+          run: (view) => {
+            if (!callbacksRef.current.onFindUsages) return false;
+            const head = view.state.selection.main.head;
+            const wordRange = view.state.wordAt(head);
+            const selected =
+              view.state.selection.main.empty && wordRange
+                ? view.state.sliceDoc(wordRange.from, wordRange.to)
+                : view.state.sliceDoc(
+                    view.state.selection.main.from,
+                    view.state.selection.main.to,
+                  );
+            const symbol = selected.trim();
+            if (symbol) {
+              callbacksRef.current.onFindUsages(symbol);
+            }
             return true;
           },
         },

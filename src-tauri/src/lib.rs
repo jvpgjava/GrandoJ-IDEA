@@ -12,7 +12,7 @@ use grandoj_lsp::{
     LspServerStatus, LspSessionManager,
 };
 use grandoj_terminal::{CommandOutput, DiscoveredTask, PtyManager, TestCaseSpec};
-use grandoj_vfs::{FileContent, FileEntry, SearchMatch};
+use grandoj_vfs::{FileContent, FileEntry, SearchMatch, TodoItem, UsageMatch};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Emitter, State};
@@ -217,6 +217,26 @@ fn search_workspace(
     let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
     grandoj_vfs::search_in_workspace(&root, &query, limit.unwrap_or(100))
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn find_symbol_usages(
+    symbol: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<UsageMatch>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::find_symbol_usages(&root, &symbol, limit.unwrap_or(150))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn scan_workspace_todos(
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<TodoItem>, String> {
+    let root = state.workspace_root.lock().map_err(|e| e.to_string())?;
+    grandoj_vfs::scan_todos(&root, limit.unwrap_or(200)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -723,6 +743,8 @@ pub fn run() {
             rename_workspace_path,
             delete_workspace_path,
             search_workspace,
+            find_symbol_usages,
+            scan_workspace_todos,
             git_status,
             git_diff,
             git_stage,

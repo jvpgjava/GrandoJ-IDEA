@@ -75,6 +75,7 @@ O **GrandoJ-IDEA** separa o núcleo de alta performance em **Rust** da interface
 | `Alt+W` / `Ctrl+Shift+T` | Fechar aba ativa ou reabrir última aba fechada (clique do meio fecha) |
 | `F9` | Alternar breakpoint na linha atual (ou clique no gutter) |
 | `F12` | Go-to-Definition via servidor LSP conectado |
+| `Alt+F7` | Find Usages (encontrar usos do símbolo sob o cursor no workspace) |
 | `Alt+F12` | Alternar dock do Terminal PTY, Tarefas e Test Runner |
 | `Ctrl+,` | Abrir Configurações (Tema, Keymap Vim/IntelliJ, Modo Lite) |
 
